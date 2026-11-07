@@ -40,7 +40,7 @@ async def test_migrated_schema_matches_models(connection: AsyncConnection) -> No
         context = MigrationContext.configure(
             sync_connection, opts={"compare_type": True, "compare_server_default": True}
         )
-        assert context.get_current_revision() == "0001_identity_rbac"
+        assert context.get_current_revision() == "0011_manual_account_activation"
         assert set(inspect(sync_connection).get_table_names()) == {
             *Base.metadata.tables,
             "alembic_version",

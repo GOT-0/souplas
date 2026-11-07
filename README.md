@@ -2,6 +2,10 @@
 
 Backend FastAPI de la plateforme editoriale SouPlas.
 
+Pour comprendre le projet avant de poursuivre son developpement, commencer par
+le [parcours guide de lecture du code](docs/apprentissage/README.md) : architecture,
+connexion PostgreSQL, lectures detaillees, domaines, exercices et index des fichiers.
+
 ## Prerequis
 
 - Python 3.12
@@ -17,6 +21,7 @@ Dans PowerShell :
 Copy-Item .env.example .env
 # Remplacer change-me dans POSTGRES_PASSWORD et dans les deux URL de .env.
 uv sync
+uv run python scripts/configure_auth.py
 docker compose up -d db
 uv run alembic upgrade head
 uv run alembic current
@@ -31,6 +36,10 @@ docker compose up --build
 ```
 
 Documentation interactive : <http://127.0.0.1:8000/docs>
+
+Le premier lot du site public se trouve dans `web/` : accueil multilingue,
+lecture des articles publies, medias et commentaires approuves. Voir
+[pages publiques](docs/PAGES_PUBLIQUES.md) pour les routes et son demarrage.
 
 La base Docker est publiee uniquement sur `127.0.0.1:5433` afin de cohabiter
 avec une installation PostgreSQL Windows sur le port 5432. `DATABASE_URL`
@@ -89,3 +98,45 @@ tests/       Tests automatises
 
 La premiere migration couvre uniquement les utilisateurs, profils, roles et permissions.
 Les domaines editoriaux seront ajoutes par migrations successives.
+
+Le catalogue des roles et permissions est initialise par `0002_rbac_catalog`.
+Le controle des droits et les operations transactionnelles d'attribution et de
+revocation sont documentes dans [docs/RBAC.md](docs/RBAC.md).
+
+L'authentification est ajoutee par `0003_authentication`. Pour creer le premier
+administrateur avec une saisie masquee, executer `uv run python -m souplas.cli create-admin`.
+Configurer les parametres `SMTP_*` dans `.env` pour les emails de verification
+et de reinitialisation. Les parcours, la MFA et les routes protegees sont decrits
+dans [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
+
+Le module reporters et rapports est ajoute par `0004_reporters_reports` : sujets,
+affectations, sources, versions et journal proteges par RBAC et MFA. Le parcours
+et les routes `/api/v1/reporting` sont decrits dans [docs/REPORTING.md](docs/REPORTING.md).
+
+Les publications multilingues et leurs revisions sont ajoutees par
+`0005_publications_revisions`. Les brouillons fr/ht/en, leurs slugs, l'historique
+et la restauration sont accessibles via `/api/v1/editorial` avec RBAC et MFA.
+Voir [docs/EDITORIAL.md](docs/EDITORIAL.md).
+
+`0006_editorial_workflow` ajoute la soumission, la relecture independante,
+l'approbation, la mise en ligne, la reouverture et le retrait. Les articles en
+ligne sont consultables sans session via `/api/v1/publications`, a partir de
+l'instantane approuve uniquement. L'historique et les brouillons restent prives.
+`0007_media` ajoute une bibliotheque privee JPEG/PNG/WebP, les credits, les textes
+alternatifs et les associations historisees aux articles. Les images ne deviennent
+publiques via un article publie ou une annonce active dans son calendrier. Configuration du stockage et
+routes : [docs/MEDIA.md](docs/MEDIA.md).
+`0008_community` ajoute les commentaires avec moderation avant publication,
+les reponses, les signalements et un audit conserve. Les routes publiques et
+privees sous `/api/v1/community` sont decrites dans
+[docs/COMMUNITY.md](docs/COMMUNITY.md).
+`0009_newsletter` ajoute les abonnements confirmes par email, le desabonnement,
+les campagnes par langue et la file SMTP chiffree. Les campagnes ne reprennent
+que des articles publies et leur envoi exige une validation independante.
+Configuration, processus d'envoi et routes : [docs/NEWSLETTER.md](docs/NEWSLETTER.md).
+`0010_operations` ajoute les annonces programmees, les compteurs de vues,
+impressions et clics ainsi que la consultation unifiee des historiques.
+Les permissions, limites de mesure et routes sont decrites dans
+[docs/OPERATIONS.md](docs/OPERATIONS.md).
+Le socle API des neuf etapes est implemente. L'interface web, la recherche,
+le SEO et la mise en production restent a construire.

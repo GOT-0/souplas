@@ -12,4 +12,11 @@ build/
 *.egg-info/
 .idea/
 .DS_Store
+var/media/
+web/node_modules/
+web/.next/
+web/.env.local
+web/tsconfig.tsbuildinfo
+web/tests/.artifacts/
+.tmp/
 

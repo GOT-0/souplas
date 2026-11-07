@@ -1,10 +1,103 @@
+from sqlalchemy import Index
+
+from souplas.models.advertising import Advertisement, AdvertisementEvent
+from souplas.models.analytics import AnalyticsDailyCount, AnalyticsReceipt
+from souplas.models.auth import (
+    AuthActionToken,
+    AuthEvent,
+    AuthMail,
+    AuthMFA,
+    AuthSession,
+    AuthThrottle,
+    MFARecoveryCode,
+)
+from souplas.models.community import Comment, CommentEvent, CommentReport, ReportEvent
+from souplas.models.editorial import (
+    LiveTranslation,
+    Publication,
+    PublicationEvent,
+    PublicationRevision,
+    PublicationTranslation,
+)
 from souplas.models.identity import Permission, Role, RolePermission, User, UserProfile, UserRole
+from souplas.models.media import LiveMedia, MediaAsset, MediaEvent, PublicationMedia
+from souplas.models.newsletter import (
+    NewsletterArticle,
+    NewsletterCampaign,
+    NewsletterCampaignEvent,
+    NewsletterConfirmation,
+    NewsletterDelivery,
+    NewsletterSubscriber,
+    NewsletterSubscriberEvent,
+)
+from souplas.models.reporting import (
+    Proposal,
+    Report,
+    ReportingAssignment,
+    ReportingEvent,
+    ReportRevision,
+    ReportSource,
+)
 
 __all__ = [
+    "Advertisement",
+    "AdvertisementEvent",
+    "AnalyticsDailyCount",
+    "AnalyticsReceipt",
+    "NewsletterArticle",
+    "NewsletterCampaign",
+    "NewsletterCampaignEvent",
+    "NewsletterConfirmation",
+    "NewsletterDelivery",
+    "NewsletterSubscriber",
+    "NewsletterSubscriberEvent",
+    "Comment",
+    "CommentEvent",
+    "CommentReport",
+    "ReportEvent",
+    "MediaAsset",
+    "MediaEvent",
+    "PublicationMedia",
+    "LiveMedia",
+    "AuthActionToken",
+    "AuthEvent",
+    "AuthMail",
+    "AuthMFA",
+    "AuthSession",
+    "AuthThrottle",
+    "MFARecoveryCode",
+    "LiveTranslation",
     "Permission",
+    "Proposal",
+    "Publication",
+    "PublicationEvent",
+    "PublicationRevision",
+    "PublicationTranslation",
+    "Report",
+    "ReportingAssignment",
+    "ReportingEvent",
+    "ReportRevision",
+    "ReportSource",
     "Role",
     "RolePermission",
     "User",
     "UserProfile",
     "UserRole",
 ]
+
+# Global audit browsing uses a time index on each historical source.
+
+for _event in (
+    AuthEvent,
+    ReportingEvent,
+    PublicationEvent,
+    MediaEvent,
+    CommentEvent,
+    ReportEvent,
+    NewsletterCampaignEvent,
+    NewsletterSubscriberEvent,
+    AdvertisementEvent,
+):
+    Index(f"ix_{_event.__tablename__}_audit_time", _event.occurred_at, _event.id)
+Index("ix_user_roles_audit_assigned", UserRole.assigned_at, UserRole.id)
+Index("ix_user_roles_audit_revoked", UserRole.revoked_at, UserRole.id)

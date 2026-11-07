@@ -10,4 +10,5 @@ __pycache__
 build
 dist
 htmlcov
+var/media
 

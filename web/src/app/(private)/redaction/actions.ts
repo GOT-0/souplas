@@ -1,0 +1,85 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import { actionApi, errorMessage, type Proposal, type Report, type Publication } from '@/lib/private-api'
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+function value(data: FormData, key: string): string { return String(data.get(key) ?? '').trim() }
+function id(data: FormData, key: string): string { const result = value(data, key); if (!uuid.test(result)) throw new Error('invalid identifier'); return result }
+function version(data: FormData): number { const result = Number(value(data, 'version')); if (!Number.isInteger(result) || result < 1) throw new Error('invalid version'); return result }
+function body(data: FormData, keys: string[]): Record<string, string> { return Object.fromEntries(keys.map(key => [key, value(data, key)])) }
+function json(method: string, payload: object): RequestInit { return { method, body: JSON.stringify(payload) } }
+function choose(value: string, allowed: string[]): string { if (!allowed.includes(value)) throw new Error('invalid choice'); return value }
+function sources(data: FormData): { label: string; url: string | null; notes: string | null }[] {
+  return value(data, 'sources').split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+    const [label, url, ...notes] = line.split('|').map(part => part.trim())
+    return { label, url: url || null, notes: notes.join(' | ') || null }
+  })
+}
+
+export async function workspaceAction(data: FormData): Promise<void> {
+  const kind = value(data, 'kind')
+  let target = '/redaction'
+  try {
+    if (kind === 'proposal-create') {
+      const proposal = await actionApi<Proposal>('/reporting/proposals', json('POST', { ...body(data, ['title', 'summary']), location: value(data, 'location') || null }))
+      target = `/redaction/propositions/${proposal.id}`
+    } else if (kind === 'proposal-save') {
+      const proposalId = id(data, 'id'); target = `/redaction/propositions/${proposalId}`
+      await actionApi(`/reporting/proposals/${proposalId}`, json('PUT', { expected_version: version(data), ...body(data, ['title', 'summary']), location: value(data, 'location') || null }))
+    } else if (kind === 'proposal-submit' || kind === 'proposal-accept' || kind === 'proposal-reject') {
+      const proposalId = id(data, 'id'); target = `/redaction/propositions/${proposalId}`
+      const payload = kind === 'proposal-submit' ? { expected_version: version(data) } : { expected_version: version(data), decision: kind === 'proposal-accept' ? 'accept' : 'reject', reporter_id: value(data, 'reporter_id') || null, reason: value(data, 'reason') || null }
+      await actionApi(`/reporting/proposals/${proposalId}/${kind === 'proposal-submit' ? 'submit' : 'decision'}`, json('POST', payload))
+    } else if (kind === 'report-create') {
+      const report = await actionApi<Report>('/reporting/reports', json('POST', { proposal_id: id(data, 'proposal_id'), ...body(data, ['title', 'body']), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), sources: sources(data) }))
+      target = `/redaction/rapports/${report.id}`
+    } else if (kind === 'report-save' || kind === 'report-submit' || kind === 'report-accept' || kind === 'report-changes') {
+      const reportId = id(data, 'id'); target = `/redaction/rapports/${reportId}`
+      const endpoint = kind === 'report-save' ? '' : kind === 'report-submit' ? '/submit' : '/review'
+      const payload = kind === 'report-save' ? { expected_version: version(data), ...body(data, ['title', 'body']), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), sources: sources(data) } : kind === 'report-submit' ? { expected_version: version(data) } : { expected_version: version(data), decision: kind === 'report-accept' ? 'accept' : 'request_changes', reason: value(data, 'reason') || null }
+      await actionApi(`/reporting/reports/${reportId}${endpoint}`, json(kind === 'report-save' ? 'PUT' : 'POST', payload))
+    } else if (kind === 'publication-create') {
+      const publication = await actionApi<Publication>('/editorial/publications', json('POST', { source_report_id: id(data, 'source_report_id'), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), ...body(data, ['slug', 'title', 'excerpt', 'body']) }))
+      target = `/redaction/publications/${publication.id}`
+    } else if (['publication-submit', 'publication-approve', 'publication-changes', 'publication-publish'].includes(kind)) {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      const endpoint = kind === 'publication-submit' ? 'submit' : kind === 'publication-publish' ? 'publish' : 'review'
+      const payload = endpoint === 'review' ? { expected_version: version(data), decision: kind === 'publication-approve' ? 'approve' : 'request_changes', reason: value(data, 'reason') || null } : { expected_version: version(data) }
+      await actionApi(`/editorial/publications/${publicationId}/${endpoint}`, json('POST', payload))
+    } else if (kind === 'translation-add' || kind === 'translation-save') {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      const language = choose(value(data, 'language'), ['fr', 'ht', 'en'])
+      const payload = { expected_version: version(data), ...body(data, ['slug', 'title', 'excerpt', 'body']), reason: value(data, 'reason') || null }
+      await actionApi(`/editorial/publications/${publicationId}/translations${kind === 'translation-save' ? `/${language}` : ''}`, json(kind === 'translation-save' ? 'PUT' : 'POST', kind === 'translation-add' ? { ...payload, language } : payload))
+    } else if (kind === 'media-upload') {
+      target = '/redaction/medias'
+      const upload = new FormData()
+      for (const key of ['file', 'title', 'credit', 'license']) { const item = data.get(key); if (item) upload.set(key, item) }
+      await actionApi('/media', { method: 'POST', body: upload })
+    } else if (kind === 'media-attach') {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      await actionApi(`/editorial/publications/${publicationId}/media`, json('POST', { expected_version: version(data), media_id: id(data, 'media_id'), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), position: Number(value(data, 'position') || 0), is_cover: data.get('is_cover') === 'on', alt_text: value(data, 'alt_text'), caption: value(data, 'caption') || null }))
+    } else if (kind === 'role-assign' || kind === 'role-revoke') {
+      target = '/redaction/equipe'
+      const userId = id(data, 'user_id')
+      const roleCode = choose(value(data, 'role_code'), ['reader', 'reporter', 'editor', 'admin'])
+      await actionApi(`/identity/users/${userId}/roles${kind === 'role-revoke' ? '/revoke' : ''}`, json('POST', { role_code: roleCode }))
+    } else if (kind === 'user-activate') {
+      target = '/redaction/equipe'
+      await actionApi(`/identity/users/${id(data, 'user_id')}/activate`, { method: 'POST' })
+    } else if (kind === 'comment-moderate') {
+      target = '/redaction/administration/moderation'
+      const decision = choose(value(data, 'decision'), ['approve', 'reject'])
+      await actionApi(`/community/moderation/comments/${id(data, 'id')}`, json('POST', { expected_version: version(data), decision, reason: decision === 'reject' ? value(data, 'reason') : null }))
+    } else if (kind === 'report-resolve') {
+      target = '/redaction/administration/moderation'
+      await actionApi(`/community/moderation/reports/${id(data, 'id')}/resolve`, json('POST', { expected_version: version(data), decision: choose(value(data, 'decision'), ['resolve', 'dismiss']), reason: value(data, 'reason'), hide_comment: false }))
+    } else { throw new Error('unknown action') }
+  } catch (error) {
+    redirect(`${target}?erreur=${encodeURIComponent(errorMessage(error))}`)
+  }
+  revalidatePath(target)
+  redirect(`${target}?succes=1`)
+}

@@ -1,0 +1,335 @@
+import uuid
+from collections.abc import AsyncIterator
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from conftest import AuthDatabase, ReportingActors
+from souplas.api.dependencies import get_auth_service, get_public_publications_service
+from souplas.domains.auth.service import AuthService
+from souplas.domains.editorial.public import PublicPublicationService
+from souplas.main import create_app
+from test_editorial import accepted_report, publication
+
+PREFIX = "/api/v1/editorial/publications"
+
+
+@pytest.fixture
+async def client(auth_db: AuthDatabase) -> AsyncIterator[AsyncClient]:
+    application = create_app()
+
+    async def service_override() -> AsyncIterator[AuthService]:
+        async with auth_db.service() as service:
+            yield service
+
+    application.dependency_overrides[get_auth_service] = service_override
+
+    async def public_override() -> AsyncIterator[PublicPublicationService]:
+        async with auth_db.factory() as session:
+            yield PublicPublicationService(session)
+
+    application.dependency_overrides[get_public_publications_service] = public_override
+    async with AsyncClient(
+        transport=ASGITransport(app=application), base_url="http://test"
+    ) as client:
+        yield client
+
+
+async def test_http_multilingual_edit_restore_and_revisions(
+    client: AsyncClient,
+    auth_db: AuthDatabase,
+    reporting_actors: ReportingActors,
+) -> None:
+    actors = reporting_actors
+    report = await accepted_report(auth_db, actors)
+    created = await client.post(
+        PREFIX,
+        headers=actors.editor.headers,
+        json={
+            "source_report_id": str(report.id),
+            "language": "fr",
+            "slug": "acces-eau",
+            "title": "Acces a l'eau",
+            "excerpt": "Enquete locale",
+            "body": "Article redige",
+        },
+    )
+    assert created.status_code == 201 and created.headers["cache-control"] == "no-store"
+    article = created.json()
+    article_path = PREFIX + "/" + article["id"]
+    assert article["source_report_version"] == report.version
+    assert article["title"] == "Acces a l'eau"
+    assert article["created_by"] == str(actors.editor.principal.user_id)
+    assert "Notes originales" not in created.text
+    added = await client.post(
+        article_path + "/translations",
+        headers=actors.editor.headers,
+        json={
+            "expected_version": 1,
+            "language": "ht",
+            "slug": "akse-dlo",
+            "title": "Akse ak dlo",
+            "excerpt": "Anket lokal",
+            "body": "Atik an kreyol",
+        },
+    )
+    assert added.status_code == 201 and added.json()["languages"] == ["fr", "ht"]
+    english = await client.post(
+        article_path + "/translations",
+        headers=actors.editor.headers,
+        json={
+            "expected_version": 2,
+            "language": "en",
+            "slug": "water-access",
+            "title": "Water access",
+            "excerpt": "Local investigation",
+            "body": "Article in English",
+        },
+    )
+    assert english.status_code == 201 and english.json()["version"] == 3
+    stale = await client.put(
+        article_path + "/translations/fr",
+        headers=actors.editor.headers,
+        json={
+            "expected_version": 1,
+            "slug": "change",
+            "title": "Change",
+            "excerpt": "X",
+            "body": "X",
+        },
+    )
+    assert stale.status_code == 409
+    updated = await client.put(
+        article_path + "/translations/fr",
+        headers=actors.admin.headers,
+        json={
+            "expected_version": 3,
+            "slug": "change",
+            "title": "Change",
+            "excerpt": "X",
+            "body": "Change",
+        },
+    )
+    assert updated.status_code == 200 and updated.json()["version"] == 4
+    translated = await client.get(article_path + "/translations/ht", headers=actors.editor.headers)
+    assert translated.status_code == 200 and translated.json()["body"] == "Atik an kreyol"
+    restored = await client.post(
+        article_path + "/restore",
+        headers=actors.admin.headers,
+        json={
+            "expected_version": 4,
+            "revision_version": 2,
+            "reason": "Retour a la version bilingue",
+        },
+    )
+    assert restored.status_code == 200 and restored.json()["version"] == 5
+    assert restored.json()["languages"] == ["fr", "ht"]
+    assert (
+        await client.get(article_path + "/translations/en", headers=actors.editor.headers)
+    ).status_code == 404
+    assert (await client.get(article_path, headers=actors.editor.headers)).json() == restored.json()
+    revisions = await client.get(article_path + "/revisions", headers=actors.editor.headers)
+    assert revisions.status_code == 200 and len(revisions.json()) == 5
+    earlier = await client.get(article_path + "/revisions/3", headers=actors.editor.headers)
+    assert earlier.status_code == 200 and earlier.json()["snapshot"]["languages"] == [
+        "en",
+        "fr",
+        "ht",
+    ]
+    events = await client.get(article_path + "/events", headers=actors.editor.headers)
+    assert events.status_code == 200 and events.json()[-1]["action"] == "publication.restored"
+    found = await client.get(PREFIX + "?language=ht", headers=actors.editor.headers)
+    assert found.status_code == 200 and len(found.json()) == 1
+    assert "translations" not in found.json()[0]
+    assert (await client.get(PREFIX + "?language=en", headers=actors.editor.headers)).json() == []
+    assert (
+        await client.post(article_path + "/publish", headers=actors.admin.headers, json={})
+    ).status_code == 422
+
+
+async def test_http_editorial_access_and_untrusted_author_or_status_fields(
+    client: AsyncClient,
+    reporting_actors: ReportingActors,
+) -> None:
+    actors = reporting_actors
+    anonymous = await client.get(PREFIX, headers={"X-User-ID": str(actors.admin.principal.user_id)})
+    assert anonymous.status_code == 401 and anonymous.headers["www-authenticate"] == "Bearer"
+    for actor in (actors.reader, actors.reporter):
+        denied = await client.get(PREFIX, headers=actor.headers)
+        assert denied.status_code == 403 and denied.headers["cache-control"] == "no-store"
+    forged = await client.post(
+        PREFIX,
+        headers=actors.editor.headers,
+        json={
+            "source_report_id": str(uuid.uuid4()),
+            "language": "fr",
+            "slug": "x",
+            "title": "X",
+            "excerpt": "X",
+            "body": "X",
+            "status": "published",
+            "created_by": str(actors.admin.principal.user_id),
+        },
+    )
+    assert forged.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"language": "es"},
+        {"slug": "UPPERCASE"},
+        {"slug": "bad/slug"},
+        {"slug": "x" * 161},
+        {"title": "   "},
+        {"body": "   "},
+        {"excerpt": " "},
+    ],
+)
+async def test_http_editorial_validates_languages_slugs_and_empty_text(
+    client: AsyncClient,
+    reporting_actors: ReportingActors,
+    invalid: dict[str, str],
+) -> None:
+    response = await client.post(
+        PREFIX,
+        headers=reporting_actors.editor.headers,
+        json={
+            "source_report_id": str(uuid.uuid4()),
+            "language": "fr",
+            "slug": "x",
+            "title": "X",
+            "excerpt": "X",
+            "body": "X",
+            **invalid,
+        },
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("query", ["language=es", "limit=101", "offset=-1"])
+async def test_http_editorial_validates_filters_and_pagination(
+    client: AsyncClient,
+    reporting_actors: ReportingActors,
+    query: str,
+) -> None:
+    response = await client.get(PREFIX + "?" + query, headers=reporting_actors.editor.headers)
+    assert response.status_code == 422
+
+
+async def test_http_editorial_restoration_requires_version_and_reason(
+    client: AsyncClient,
+    reporting_actors: ReportingActors,
+) -> None:
+    for body in (
+        {"expected_version": 1, "revision_version": 1},
+        {"expected_version": 0, "revision_version": 1, "reason": "X"},
+        {"expected_version": 1, "revision_version": 0, "reason": "X"},
+    ):
+        response = await client.post(
+            PREFIX + f"/{uuid.uuid4()}/restore", headers=reporting_actors.editor.headers, json=body
+        )
+        assert response.status_code == 422
+
+
+async def test_http_workflow_and_public_multilingual_content(
+    client: AsyncClient, auth_db: AuthDatabase, reporting_actors: ReportingActors
+) -> None:
+    actors = reporting_actors
+    article = await publication(auth_db, actors)
+    path = PREFIX + f"/{article.id}"
+    public_path = "/api/v1/publications"
+    assert (await client.get(public_path)).json() == []
+    assert (await client.get(public_path + "/fr/acces-eau")).status_code == 404
+    added = await client.post(
+        path + "/translations",
+        headers=actors.editor.headers,
+        json={
+            "expected_version": 1,
+            "language": "ht",
+            "slug": "akse-dlo",
+            "title": "Akse ak dlo",
+            "excerpt": "Anket lokal",
+            "body": "Atik an kreyol",
+        },
+    )
+    assert added.status_code == 201
+    submitted = await client.post(
+        path + "/submit", headers=actors.editor.headers, json={"expected_version": 2}
+    )
+    assert submitted.status_code == 200 and submitted.json()["status"] == "submitted"
+    queue = await client.get(PREFIX + "?status=submitted", headers=actors.admin.headers)
+    assert len(queue.json()) == 1
+    assert queue.json()[0]["title"] == article.translations[0].title
+    self_review = await client.post(
+        path + "/review",
+        headers=actors.editor.headers,
+        json={"expected_version": 3, "decision": "approve"},
+    )
+    assert self_review.status_code == 403
+    reviewed = await client.post(
+        path + "/review",
+        headers=actors.admin.headers,
+        json={"expected_version": 3, "decision": "approve"},
+    )
+    assert reviewed.status_code == 200 and reviewed.json()["version"] == 4
+    denied = await client.post(
+        path + "/publish", headers=actors.editor.headers, json={"expected_version": 4}
+    )
+    assert denied.status_code == 403
+    published = await client.post(
+        path + "/publish", headers=actors.admin.headers, json={"expected_version": 4}
+    )
+    assert published.status_code == 200 and published.json()["published_version"] == 4
+    french = await client.get(public_path + "/fr/acces-eau")
+    creole = await client.get(public_path + "/ht/akse-dlo")
+    assert french.status_code == 200 and french.json()["body"] == "Article redige"
+    assert creole.status_code == 200 and creole.json()["body"] == "Atik an kreyol"
+    assert french.headers["cache-control"] == "no-store"
+    assert set(french.json()) == {
+        "id",
+        "language",
+        "slug",
+        "title",
+        "excerpt",
+        "body",
+        "published_at",
+        "media",
+    }
+    assert (await client.get(public_path + "/en/acces-eau")).status_code == 404
+    listing = await client.get(public_path + "?language=ht&limit=1")
+    assert len(listing.json()) == 1 and "body" not in listing.json()[0]
+    assert (await client.get(public_path + "?offset=1")).json() == []
+    assert (await client.get(public_path + "?language=en")).json() == []
+    reopened = await client.post(
+        path + "/reopen",
+        headers=actors.editor.headers,
+        json={"expected_version": 5, "reason": "Correction du texte"},
+    )
+    assert reopened.status_code == 200 and reopened.json()["status"] == "draft"
+    assert (await client.get(public_path + "/fr/acces-eau")).status_code == 200
+    withdrawn = await client.post(
+        path + "/withdraw",
+        headers=actors.admin.headers,
+        json={"expected_version": 6, "reason": "Verifier les informations"},
+    )
+    assert withdrawn.status_code == 200 and withdrawn.json()["status"] == "withdrawn"
+    hidden = await client.get(public_path + "/fr/acces-eau")
+    assert hidden.status_code == 404 and hidden.headers["cache-control"] == "no-store"
+    assert (await client.get(public_path)).json() == []
+
+
+@pytest.mark.parametrize("query", ["language=es", "limit=101", "limit=0", "offset=-1"])
+async def test_http_publication_public_filters_validated(client: AsyncClient, query: str) -> None:
+    assert (await client.get("/api/v1/publications?" + query)).status_code == 422
+
+
+@pytest.mark.parametrize("operation", ["submit", "review", "publish", "reopen", "withdraw"])
+async def test_http_workflow_rejects_anonymous_and_missing_version(
+    client: AsyncClient, reporting_actors: ReportingActors, operation: str
+) -> None:
+    path = PREFIX + f"/{uuid.uuid4()}/{operation}"
+    assert (await client.post(path, json={"expected_version": 1})).status_code == 401
+    assert (
+        await client.post(path, headers=reporting_actors.admin.headers, json={})
+    ).status_code == 422

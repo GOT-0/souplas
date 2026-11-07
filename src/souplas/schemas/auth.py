@@ -1,0 +1,131 @@
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
+
+
+class AuthInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+
+class PasswordInput(AuthInput):
+    password: SecretStr
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: SecretStr) -> SecretStr:
+        if not 12 <= len(value.get_secret_value()) <= 128:
+            raise ValueError("Le mot de passe doit contenir de 12 a 128 caracteres.")
+        return value
+
+
+class RegisterInput(PasswordInput):
+    email: EmailStr
+    display_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("display_name")
+    @classmethod
+    def trim_display_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Le nom est obligatoire.")
+        return value
+
+
+class EmailInput(AuthInput):
+    email: EmailStr
+
+
+class LoginInput(AuthInput):
+    email: EmailStr
+    password: SecretStr = Field(min_length=1, max_length=128)
+    mfa_code: SecretStr | None = Field(default=None, min_length=6, max_length=100)
+
+
+class TokenInput(AuthInput):
+    token: SecretStr = Field(min_length=20, max_length=200)
+
+
+class RefreshInput(AuthInput):
+    refresh_token: SecretStr = Field(min_length=20, max_length=200)
+
+
+class ResetPasswordInput(PasswordInput):
+    token: SecretStr = Field(min_length=20, max_length=200)
+
+
+class MFAConfirmInput(AuthInput):
+    code: SecretStr = Field(min_length=6, max_length=6)
+
+
+class MFAStartInput(AuthInput):
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class MessageResponse(BaseModel):
+    message: str = "Si la demande est applicable, un email sera envoye."
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    mfa_required: bool
+
+
+class MeResponse(BaseModel):
+    id: uuid.UUID
+    email: str
+    display_name: str
+    status: str
+    email_verified: bool
+    permissions: list[str]
+    mfa_enabled: bool
+    mfa_required: bool
+
+
+class MFAStartResponse(BaseModel):
+    provisioning_uri: str
+
+
+class MFAConfirmResponse(BaseModel):
+    recovery_codes: list[str]
+
+
+class RoleChangeInput(AuthInput):
+    role_code: str = Field(min_length=1, max_length=50)
+
+
+class RoleResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    code: str
+    name: str
+    priority: int
+
+
+class PermissionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    code: str
+    description: str | None
+
+
+class RoleAssignmentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    user_id: uuid.UUID
+    role_id: uuid.UUID
+    assigned_by: uuid.UUID | None
+    assigned_at: datetime
+    revoked_by: uuid.UUID | None
+    revoked_at: datetime | None
+
+
+class UserAdminResponse(BaseModel):
+    id: uuid.UUID
+    email: str
+    display_name: str
+    status: str
+    email_verified: bool
+    admin_approved: bool
+    roles: list[str]

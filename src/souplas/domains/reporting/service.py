@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import delete, exists, func, select
+from sqlalchemy import delete, exists, func, or_, select
 
 from souplas.domains.auth.service import AuthService, Principal
 from souplas.domains.identity.rbac import PermissionCode as P
@@ -70,7 +70,10 @@ class ReportingService:
                     User.id.in_(eligible),
                     User.status == UserStatus.ACTIVE,
                     User.deleted_at.is_(None),
-                    User.email_verified_at.is_not(None),
+                    or_(
+                        User.email_verified_at.is_not(None),
+                        User.admin_approved_at.is_not(None),
+                    ),
                 )
                 .order_by(display_name, User.id)
                 .limit(limit)
@@ -232,7 +235,7 @@ class ReportingService:
             user is None
             or user.status != UserStatus.ACTIVE
             or user.deleted_at is not None
-            or user.email_verified_at is None
+            or (user.email_verified_at is None and user.admin_approved_at is None)
             or not await has_permission(self.session, user.id, P.REPORTING_WRITE_OWN)
         ):
             raise ReportingInvalid()

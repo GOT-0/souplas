@@ -49,14 +49,20 @@ def visible_comments() -> Select[Comment]:
             Publication.published_at.is_not(None),
             User.status == UserStatus.ACTIVE,
             User.deleted_at.is_(None),
-            User.email_verified_at.is_not(None),
+            or_(
+                User.email_verified_at.is_not(None),
+                User.admin_approved_at.is_not(None),
+            ),
             or_(
                 Comment.parent_id.is_(None),
                 and_(
                     parent.status == "approved",
                     parent_author.status == UserStatus.ACTIVE,
                     parent_author.deleted_at.is_(None),
-                    parent_author.email_verified_at.is_not(None),
+                    or_(
+                        parent_author.email_verified_at.is_not(None),
+                        parent_author.admin_approved_at.is_not(None),
+                    ),
                 ),
             ),
         )

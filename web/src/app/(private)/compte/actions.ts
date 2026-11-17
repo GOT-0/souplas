@@ -2,10 +2,11 @@
 
 import { redirect } from 'next/navigation'
 import { actionApi, api, clearSession, errorMessage, writeSession, type SessionTokens } from '@/lib/private-api'
+import { safeArticleReturn } from '@/lib/article-return'
 
 function field(data: FormData, name: string): string { return String(data.get(name) ?? '').trim() }
 function raw(data: FormData, name: string): string { return String(data.get(name) ?? '') }
-function fail(path: string, error: unknown): never { redirect(`${path}?erreur=${encodeURIComponent(errorMessage(error))}`) }
+function fail(path: string, error: unknown): never { redirect(`${path}${path.includes('?') ? '&' : '?'}erreur=${encodeURIComponent(errorMessage(error))}`) }
 
 export async function register(data: FormData) {
   try {
@@ -15,12 +16,16 @@ export async function register(data: FormData) {
 }
 
 export async function login(data: FormData) {
+  const returnTo = safeArticleReturn(field(data, 'next'))
   let tokens: SessionTokens
   try {
     tokens = await api<SessionTokens>('/auth/login', { method: 'POST', body: JSON.stringify({ email: field(data, 'email'), password: raw(data, 'password'), mfa_code: field(data, 'mfa_code') || null }) })
     await writeSession(tokens)
-  } catch (error) { fail('/compte/connexion', error) }
-  redirect(tokens.mfa_required ? '/compte/mfa' : '/redaction')
+  } catch (error) {
+    const path = returnTo ? `/compte/connexion?next=${encodeURIComponent(returnTo)}` : '/compte/connexion'
+    fail(path, error)
+  }
+  redirect(tokens.mfa_required ? '/compte/mfa' : returnTo ?? '/redaction')
 }
 
 export async function logout() {

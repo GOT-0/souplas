@@ -18,13 +18,16 @@ const articles = [
   'La culture comme espace de rencontre et de lien',
   'Migration et appartenances : des parcours et des liens',
   'Vivre la ville autrement : des initiatives citoyennes',
+  'Des voix nouvelles dans les quartiers',
+  'Regards sur la vie culturelle locale',
+  'La jeunesse raconte ses projets',
 ].map((title, index) => ({
   id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
   language: 'fr',
   slug: `publication-de-test-${index + 1}`,
   title,
   excerpt: 'Une publication de démonstration pour vérifier la lecture et la mise en page du site public.',
-  published_at: `2025-01-${String(22 - index * 3).padStart(2, '0')}T12:00:00Z`,
+  published_at: `2025-01-${String(22 - index * 2).padStart(2, '0')}T12:00:00Z`,
 }))
 
 const cover = readFileSync(join(root, 'tests', 'fixtures', 'editorial-sample.png'))
@@ -118,14 +121,17 @@ try {
   const desktop = await browser.newPage({ viewport: { width: 1487, height: 1058 }, deviceScaleFactor: 1 })
   await desktop.goto(`${base}/fr`)
   await assert.doesNotReject(() => desktop.getByRole('heading', { name: articles[0].title }).waitFor())
-  assert.equal(await desktop.getByRole('heading', { name: 'Articles récents' }).count(), 1)
-  assert.equal(await desktop.getByRole('heading', { name: 'Autres articles' }).count(), 1)
+  assert.equal(await desktop.getByRole('heading', { name: 'En ce moment' }).count(), 1)
+  assert.equal(await desktop.getByRole('heading', { name: 'Notre sélection' }).count(), 1)
   await desktop.screenshot({ path: join(artifactDir, 'home-desktop.png'), fullPage: true })
 
   await desktop.getByRole('heading', { name: articles[0].title }).getByRole('link').click()
   await desktop.waitForURL(/\/articles\//)
   await desktop.getByRole('heading', { name: 'Commentaires approuvés' }).waitFor()
   assert.equal(await desktop.getByRole('heading', { name: 'Commentaires approuvés' }).count(), 1)
+  await desktop.getByRole('heading', { name: 'Participer à la discussion' }).waitFor()
+  assert.equal(await desktop.getByRole('link', { name: 'Se connecter' }).getAttribute('href'), `/compte/connexion?next=%2Ffr%2Farticles%2F${articles[0].slug}`)
+  assert.equal(await desktop.getByRole('textbox', { name: 'Votre commentaire' }).count(), 0)
   const image = desktop.getByAltText('Paysage côtier fictif utilisé pour un test')
   await image.waitFor()
   await image.scrollIntoViewIfNeeded()

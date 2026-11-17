@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import case, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
@@ -266,7 +266,10 @@ class CommunityService:
                     User.id == comment.author_id,
                     User.status == UserStatus.ACTIVE,
                     User.deleted_at.is_(None),
-                    User.email_verified_at.is_not(None),
+                    or_(
+                        User.email_verified_at.is_not(None),
+                        User.admin_approved_at.is_not(None),
+                    ),
                 )
             )
             if author is None:

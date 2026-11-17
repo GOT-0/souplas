@@ -3,12 +3,14 @@
 L'etape 7 du MVP ajoute `0008_community` et quatre tables :
 `community_comments`, `community_comment_events`, `community_reports` et
 `community_report_events`. Les routes se trouvent sous `/api/v1/community`.
-L'interface web sera construite ulterieurement ; ces parcours sont accessibles
-dans la documentation interactive `/docs`.
+L'interface web affiche les commentaires approuves et permet leur moderation.
+L'ecriture des commentaires par les lecteurs reste a ajouter a l'interface ;
+le parcours API est accessible dans la documentation interactive `/docs`.
 
 ## Publication et discussion
 
-Un compte actif avec email verifie et la permission `comments.create` peut
+Un compte actif, avec email verifie ou activation administrateur, et la permission
+`comments.create` peut
 commenter une traduction fr/ht/en actuellement en ligne. Le commentaire conserve
 la reference de la revision approuvee de l'article au moment de son envoi.
 Un brouillon ou une langue non publiee n'accepte aucun commentaire.
@@ -40,8 +42,9 @@ parent redevient visible. Leur historique reste conserve.
 
 Le retrait editorial masque toute la discussion. La reouverture d'un article
 pour correction conserve la discussion de sa derniere version en ligne.
-Un compte inactif, supprime logiquement ou sans verification email n'a pas de
-commentaires visibles ; ses commentaires en attente ne peuvent pas etre approuves.
+Un compte inactif, supprime logiquement, ou sans verification email ni activation
+administrateur n'a pas de commentaires visibles ; ses commentaires en attente
+ne peuvent pas etre approuves.
 
 Les DTO publics contiennent uniquement l'identifiant du commentaire, son parent,
 sa langue, le nom d'affichage conserve lors de l'envoi, le texte, sa version et

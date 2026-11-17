@@ -4,9 +4,9 @@
   --ink: #1d1b1c;
   --muted: #5e5a58;
   --rule: #aaa6a2;
-  --accent: #c84413;
+  --accent: #bd0717;
   --serif: Georgia, 'Times New Roman', serif;
-  --sans: Arial, Helvetica, sans-serif;
+  --sans: Candara, 'Segoe UI', Arial, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -99,7 +99,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outlin
   font: 700 21px/1.35 var(--serif);
 }
 
-.text-link:hover, .back-link:hover { color: #962e08; }
+.text-link:hover, .back-link:hover { color: #8d0612; }
 .lead-story__link { margin-top: 35px; }
 
 .recent-stories {
@@ -152,7 +152,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outlin
 .newsletter-consent { display: flex; align-items: flex-start; gap: 10px; color: var(--muted); font-size: 13px; }
 .newsletter-consent input { margin-top: 4px; accent-color: var(--accent); }
 .newsletter-form button { justify-self: start; min-height: 43px; border: 0; padding: 9px 18px; color: white; background: var(--accent); cursor: pointer; font: 700 16px var(--sans); }
-.newsletter-form button:hover { background: #962e08; }
+.newsletter-form button:hover { background: #8d0612; }
 .newsletter-message { margin: 2px 0 0; color: #23613e; font-size: 14px; }
 .newsletter-message--error { color: #a22b18; }
 
@@ -200,6 +200,17 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outlin
 .comment-meta { font-size: 14px; }
 .comment-meta time, .comments__empty { color: var(--muted); }
 .comments__empty { margin-top: 0; }
+.comment-compose { border-top: 1px solid var(--rule); margin-top: 28px; padding-top: 22px; }
+.comment-compose h3 { margin: 0 0 12px; font: 700 25px/1.2 var(--serif); }
+.comment-compose > p { color: var(--muted); }
+.comment-login { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+.comment-form { display: grid; gap: 12px; max-width: 650px; }
+.comment-form label { font-weight: 700; }
+.comment-form textarea { width: 100%; resize: vertical; min-height: 130px; padding: 12px; border: 1px solid var(--rule); color: var(--ink); background: white; font: inherit; }
+.comment-form button { justify-self: start; border: 0; padding: 11px 18px; color: white; background: var(--accent); font: 700 15px var(--sans); cursor: pointer; }
+.comment-form button:hover { background: #8d0612; }
+.comment-notice { color: #23613e !important; font-weight: 700; }
+.comment-notice--error { color: #a22b18 !important; }
 
 .empty-state { min-height: 50vh; padding-block: 100px; }
 .empty-state h1 { font: 700 clamp(36px, 4vw, 56px)/1.12 var(--serif); margin: 0 0 15px; }

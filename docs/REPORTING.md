@@ -39,8 +39,9 @@ Les lecteurs n'ont aucun acces. Les roles ne s'heritent pas par priorite.
 
 1. Le reporter cree un sujet `draft` : titre, resume, lieu optionnel.
 2. Il le soumet (`submitted`) ; le contenu n'est plus modifiable pendant la decision.
-3. L'editeur l'accepte (`accepted`) et choisit un compte actif, verifie, disposant
-   de `reporting.write_own`. La decision et l'affectation sont atomiques.
+3. L'editeur l'accepte (`accepted`) et choisit un compte actif, avec email verifie
+   ou activation administrateur, disposant de `reporting.write_own`.
+   La decision et l'affectation sont atomiques.
    L'echeance optionnelle doit etre future.
 4. Un rejet (`rejected`) exige un motif. L'auteur peut modifier le sujet, ce qui
    le remet en brouillon, puis le soumettre a nouveau.

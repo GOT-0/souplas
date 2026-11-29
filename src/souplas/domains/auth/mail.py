@@ -2,7 +2,9 @@ import asyncio
 import json
 import smtplib
 import ssl
-from datetime import timedelta
+import uuid
+from collections.abc import Callable
+from datetime import datetime, timedelta
 from email.message import EmailMessage
 from typing import cast
 
@@ -13,7 +15,7 @@ from souplas.core.config import Settings, get_settings
 from souplas.db.session import AsyncSessionFactory
 from souplas.domains.auth.errors import AuthConfigurationError
 from souplas.domains.auth.security import decrypt, utcnow
-from souplas.models.auth import AuthMail
+from souplas.models.auth import AuthActionToken, AuthMail
 
 
 def deliver_smtp(settings: Settings, payload: dict[str, str]) -> None:
@@ -31,10 +33,15 @@ def deliver_smtp(settings: Settings, payload: dict[str, str]) -> None:
     context = ssl.create_default_context()
     if settings.smtp_security == "tls":
         connection: smtplib.SMTP = smtplib.SMTP_SSL(
-            settings.smtp_host, settings.smtp_port, timeout=20, context=context
+            settings.smtp_host,
+            settings.smtp_port,
+            timeout=settings.smtp_timeout_seconds,
+            context=context,
         )
     else:
-        connection = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=20)
+        connection = smtplib.SMTP(
+            settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout_seconds
+        )
     with connection:
         if settings.smtp_security == "starttls":
             connection.starttls(context=context)
@@ -49,6 +56,7 @@ async def send_pending_mail(
     settings: Settings | None = None,
     factory: async_sessionmaker[AsyncSession] | None = None,
     limit: int = 20,
+    clock: Callable[[], datetime] = utcnow,
 ) -> int:
     settings = settings or get_settings()
     if not settings.smtp_host or not settings.smtp_from:
@@ -56,7 +64,7 @@ async def send_pending_mail(
     factory = factory or AsyncSessionFactory
     sent = 0
     for _ in range(limit):
-        now = utcnow()
+        now = clock()
         async with factory() as session, session.begin():
             await session.execute(
                 update(AuthMail)
@@ -73,6 +81,7 @@ async def send_pending_mail(
                     AuthMail.delivered_at.is_(None),
                     AuthMail.discarded_at.is_(None),
                     AuthMail.expires_at > now,
+                    AuthMail.next_attempt_at <= now,
                     or_(AuthMail.locked_until.is_(None), AuthMail.locked_until <= now),
                 )
                 .order_by(AuthMail.created_at)
@@ -81,7 +90,26 @@ async def send_pending_mail(
             )
             if mail is None:
                 break
-            mail.locked_until, mail.attempts = now + timedelta(minutes=2), mail.attempts + 1
+            action = (
+                await session.get(AuthActionToken, mail.action_token_id)
+                if mail.action_token_id is not None
+                else None
+            )
+            if mail.action_token_id is not None and (
+                action is None or action.used_at is not None or action.expires_at <= now
+            ):
+                mail.discarded_at, mail.payload_ciphertext = now, None
+                mail.last_error = "action_obsolete"
+                mail.locked_until, mail.lease_id = None, None
+                continue
+            if mail.attempts >= settings.mail_max_attempts:
+                mail.discarded_at, mail.payload_ciphertext = now, None
+                mail.last_error = "attempt_limit"
+                mail.locked_until, mail.lease_id = None, None
+                continue
+            lease = uuid.uuid4()
+            mail.lease_id, mail.locked_until = lease, now + timedelta(minutes=2)
+            mail.attempts += 1
             mail_id, ciphertext = mail.id, mail.payload_ciphertext
         # SMTP runs outside the transaction; leases allow retries after a crash.
         error = None
@@ -89,22 +117,34 @@ async def send_pending_mail(
             if ciphertext is None:
                 raise AuthConfigurationError()
             payload = cast(dict[str, str], json.loads(decrypt(settings, ciphertext)))
+            domain = str(settings.smtp_from).rsplit("@", 1)[-1]
+            payload["message_id"] = f"<{mail_id}@{domain}>"
             await asyncio.to_thread(deliver_smtp, settings, payload)
         except Exception as exc:
             # Persist only an exception class, never SMTP responses or credentials.
             error = type(exc).__name__[:100]
         async with factory() as session, session.begin():
             mail = await session.get(AuthMail, mail_id, with_for_update=True)
-            if mail is not None:
+            if (
+                mail is not None
+                and mail.lease_id == lease
+                and mail.delivered_at is None
+                and mail.discarded_at is None
+            ):
+                mail.lease_id, mail.locked_until = None, None
                 if error is None:
                     mail.delivered_at, mail.payload_ciphertext, mail.last_error = (
-                        utcnow(),
+                        clock(),
                         None,
                         None,
                     )
                     sent += 1
                 else:
                     mail.last_error = error
-                    if mail.attempts >= 5:
-                        mail.discarded_at, mail.payload_ciphertext = utcnow(), None
+                    if mail.attempts >= settings.mail_max_attempts:
+                        mail.discarded_at, mail.payload_ciphertext = clock(), None
+                    else:
+                        mail.next_attempt_at = clock() + timedelta(
+                            seconds=settings.mail_retry_seconds * 2 ** (mail.attempts - 1)
+                        )
     return sent

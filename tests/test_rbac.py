@@ -78,11 +78,61 @@ async def make_user(
 
 async def test_catalog_and_explicit_admin_grants(connection: AsyncConnection) -> None:
     codes = set(await connection.scalars(select(Role.code)))
-    assert {"reader", "reporter", "editor", "admin"} <= codes
+    assert {"reader", "reporter", "editor", "admin", "super_admin"} <= codes
     assert set(PermissionCode) <= set(await connection.scalars(select(Permission.code)))
     admin_id = await make_user(connection, ("admin",))
     async with new_session(connection) as session:
-        assert await get_permissions(session, admin_id) == frozenset(PermissionCode)
+        assert await get_permissions(session, admin_id) == frozenset(
+            code for code in PermissionCode if code != PermissionCode.SUPER_ADMIN_MANAGE
+        )
+    super_id = await make_user(connection, ("super_admin",))
+    async with new_session(connection) as session:
+        assert await get_permissions(session, super_id) == frozenset(PermissionCode)
+
+
+async def test_super_admin_grants_require_special_permission_and_preserve_last_holder(
+    connection: AsyncConnection,
+) -> None:
+    existing_holders = await connection.scalar(
+        select(func.count())
+        .select_from(UserRole)
+        .join(Role, UserRole.role_id == Role.id)
+        .join(User, UserRole.user_id == User.id)
+        .where(
+            Role.code == "super_admin",
+            User.status == UserStatus.ACTIVE,
+            User.deleted_at.is_(None),
+        )
+    )
+    admin_id = await make_user(connection, ("admin",))
+    super_id = await make_user(connection, ("super_admin",))
+    target_id = await make_user(connection)
+    async with new_session(connection) as session:
+        with pytest.raises(PermissionDenied):
+            await assign_role(
+                session, actor_id=admin_id, user_id=target_id, role_code="super_admin"
+            )
+        await assign_role(session, actor_id=super_id, user_id=target_id, role_code="super_admin")
+        with pytest.raises(PermissionDenied):
+            await revoke_role(
+                session, actor_id=admin_id, user_id=target_id, role_code="super_admin"
+            )
+        await revoke_role(session, actor_id=super_id, user_id=target_id, role_code="super_admin")
+        if not existing_holders:
+            with pytest.raises(PermissionDenied, match="last_super_admin"):
+                await revoke_role(
+                    session, actor_id=super_id, user_id=super_id, role_code="super_admin"
+                )
+    disabled_id = await make_user(connection, ("super_admin",), status=UserStatus.DISABLED)
+    async with new_session(connection) as session:
+        await revoke_role(session, actor_id=super_id, user_id=disabled_id, role_code="super_admin")
+        if existing_holders:
+            await revoke_role(session, actor_id=super_id, user_id=super_id, role_code="super_admin")
+        else:
+            with pytest.raises(PermissionDenied, match="last_super_admin"):
+                await revoke_role(
+                    session, actor_id=super_id, user_id=super_id, role_code="super_admin"
+                )
 
 
 @pytest.mark.parametrize("role", ["reader", "reporter", "editor"])
@@ -128,6 +178,7 @@ async def test_baseline_roles_cannot_manage_roles(connection: AsyncConnection, r
             PermissionCode.COMMENTS_UPDATE_OWN,
             PermissionCode.COMMENTS_DELETE_OWN,
             PermissionCode.COMMENTS_REPORT,
+            PermissionCode.PUBLICATIONS_LIKE,
             *reporting[role],
         }
         with pytest.raises(PermissionDenied):
@@ -187,6 +238,7 @@ async def test_union_of_roles_and_priority_grants_no_access(connection: AsyncCon
             PermissionCode.COMMENTS_UPDATE_OWN,
             PermissionCode.COMMENTS_DELETE_OWN,
             PermissionCode.COMMENTS_REPORT,
+            PermissionCode.PUBLICATIONS_LIKE,
             PermissionCode.COMMENTS_READ_ALL,
             PermissionCode.COMMENTS_MODERATE,
             PermissionCode.REPORTING_READ_ALL,

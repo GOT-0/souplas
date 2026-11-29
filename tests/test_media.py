@@ -11,7 +11,7 @@ from starlette.datastructures import UploadFile
 
 from conftest import AuthDatabase, ReportingActors
 from souplas.core.config import Settings
-from souplas.domains.auth.errors import AuthError, MFASetupRequired
+from souplas.domains.auth.errors import AuthError
 from souplas.domains.editorial.errors import (
     EditorialError,
     EditorialNotFound,
@@ -234,21 +234,14 @@ async def test_explicit_read_all_permission_without_read_own(
         assert len(await media.list_assets(reporting_actors.reader.principal, False, 20, 0)) == 1
 
 
-@pytest.mark.parametrize("failure", ["permission", "mfa", "revoked"])
+@pytest.mark.parametrize("failure", ["permission", "revoked"])
 async def test_upload_authentication_checked_before_file_processing(
     auth_db: AuthDatabase, reporting_actors: ReportingActors, failure: str
 ) -> None:
     actors = reporting_actors
     actor = actors.reader if failure == "permission" else actors.reporter
     expected = PermissionDenied
-    if failure == "mfa":
-        await auth_db.connection.execute(
-            update(AuthSession)
-            .where(AuthSession.id == actor.principal.session_id)
-            .values(mfa_verified=False)
-        )
-        expected = MFASetupRequired
-    elif failure == "revoked":
+    if failure == "revoked":
         from souplas.domains.auth.security import utcnow
 
         await auth_db.connection.execute(

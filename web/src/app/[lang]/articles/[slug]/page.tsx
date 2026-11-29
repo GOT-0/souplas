@@ -3,33 +3,33 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { CommentSection } from '@/components/comment-section'
+import { ArticleShare } from '@/components/article-share'
+import { ArticleLike } from '@/components/article-like'
+import { AdvertisementPlacement } from '@/components/advertisement'
+import { ArticleViewTracker } from '@/components/analytics-tracker'
+import { getPlacements, publicApiOrigin, type PublicAdvertisement } from '@/lib/advertising'
 import { copy, formatDate, isLanguage } from '@/lib/locale'
-import { demoArticle } from '@/lib/demo-articles'
-import { getComments, getPublication, type PublicMedia } from '@/lib/publications'
-import { ApiError, has, protectedApi, readSession, type Me } from '@/lib/private-api'
-import { submitComment } from './actions'
+import { getComments, getLikeCount, getPublication, type Publication, type PublicMedia } from '@/lib/publications'
+import { ApiError, api, protectedApi, readGuestToken, readSession, type Me } from '@/lib/private-api'
+import { taxonomyLabel } from '@/lib/taxonomy'
 
 export const dynamic = 'force-dynamic'
 
-type Props = { params: Promise<{ lang: string; slug: string }>; searchParams: Promise<{ comment?: string; preview?: string }> }
+type Props = { params: Promise<{ lang: string; slug: string }>; searchParams: Promise<{ comment?: string; report?: string; like?: string }> }
 
-const commentCopy = {
-  fr: { write: 'Participer à la discussion', body: 'Votre commentaire', send: 'Envoyer pour modération', login: 'Connectez-vous pour commenter.', loginLink: 'Se connecter', verify: 'Votre adresse email doit être vérifiée avant de commenter.', pending: 'Votre commentaire a été reçu et attend sa validation.', invalid: 'Écrivez un commentaire de 1 à 5 000 caractères.', forbidden: 'Votre compte ne peut pas commenter pour le moment.', limited: 'Trop de commentaires envoyés. Réessayez plus tard.', unavailable: 'Le commentaire n’a pas pu être envoyé. Réessayez.' },
-  ht: { write: 'Patisipe nan diskisyon an', body: 'Kòmantè ou', send: 'Voye pou moderasyon', login: 'Konekte pou w ka fè kòmantè.', loginLink: 'Konekte', verify: 'Adrès imel ou dwe verifye anvan ou fè kòmantè.', pending: 'Nou resevwa kòmantè ou. Li ap tann validasyon.', invalid: 'Ekri yon kòmantè ki gen ant 1 ak 5 000 karaktè.', forbidden: 'Kont ou pa ka fè kòmantè pou kounye a.', limited: 'Ou voye twòp kòmantè. Eseye ankò pita.', unavailable: 'Nou pa t ka voye kòmantè a. Eseye ankò.' },
-  en: { write: 'Join the discussion', body: 'Your comment', send: 'Send for moderation', login: 'Sign in to comment.', loginLink: 'Sign in', verify: 'Your email address must be verified before you can comment.', pending: 'We received your comment. It is waiting for review.', invalid: 'Write a comment between 1 and 5,000 characters.', forbidden: 'Your account cannot comment right now.', limited: 'Too many comments sent. Please try again later.', unavailable: 'We could not send your comment. Please try again.' },
-} as const
-
-export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { lang, slug } = await params
   if (!isLanguage(lang)) return {}
-  const { preview } = await searchParams
-  const article = process.env.NODE_ENV === 'development' && preview === '1' ? demoArticle(lang, slug) : await getPublication(lang, slug)
+  let article: Publication | null
+  try { article = await getPublication(lang, slug) }
+  catch { return { title: copy[lang].unavailable } }
   if (!article) return { title: copy[lang].notFound }
   return { title: article.title, description: article.excerpt }
 }
 
-function MediaFigure({ media, cover = false, demo = false }: { media: PublicMedia; cover?: boolean; demo?: boolean }) {
-  if (!/^\/api\/v1\/media\/[0-9a-f-]+\/content$/.test(media.url) && !(demo && /^\/demo\/(mache|jen|kot)\.png$/.test(media.url))) return null
+function MediaFigure({ media, cover = false }: { media: PublicMedia; cover?: boolean }) {
+  if (!/^\/api\/v1\/media\/[0-9a-f-]+\/content$/.test(media.url)) return null
   return (
     <figure className={cover ? 'article-media article-media--cover' : 'article-media'}>
       <Image
@@ -53,13 +53,14 @@ function MediaFigure({ media, cover = false, demo = false }: { media: PublicMedi
 export default async function ArticlePage({ params, searchParams }: Props) {
   const { lang, slug } = await params
   if (!isLanguage(lang)) notFound()
-  const { comment: commentStatus, preview } = await searchParams
-  const isPreview = process.env.NODE_ENV === 'development' && preview === '1'
-  const article = isPreview ? demoArticle(lang, slug) : await getPublication(lang, slug)
+  const { comment: commentStatus, report: reportStatus } = await searchParams
+  let article: Publication | null
+  try { article = await getPublication(lang, slug) }
+  catch { return <main className="page-shell empty-state" role="alert"><h1>{copy[lang].unavailable}</h1><p>{copy[lang].unavailableDescription}</p><Link className="text-link" href={`/${lang}`}>{copy[lang].retry} →</Link></main> }
   if (!article) notFound()
+  const adsPromise: Promise<[PublicAdvertisement[], PublicAdvertisement[]]> = Promise.all([getPlacements('article', lang, 2), getPlacements('sidebar', lang, 2)])
   const labels = copy[lang]
-  const commentLabels = commentCopy[lang]
-  const session = isPreview ? null : await readSession()
+  const session = await readSession()
   let me: Me | null = null
   if (session) {
     try { me = await protectedApi<Me>('/auth/me') }
@@ -69,60 +70,60 @@ export default async function ArticlePage({ params, searchParams }: Props) {
   const cover = media.find((item) => item.is_cover) ?? media[0]
   const remaining = media.filter((item) => item.media_id !== cover?.media_id)
   const paragraphs = article.body.split(/\n\s*\n/).filter(Boolean)
+  const scopeName = article.geographic_scope === 'regional' ? (lang === 'en' ? 'Regional' : lang === 'ht' ? 'Rejyonal' : 'Régional') : article.geographic_scope === 'national' ? (lang === 'en' ? 'National' : lang === 'ht' ? 'Nasyonal' : 'National') : 'International'
+  const departmentNames: Record<string, string> = { 'HT-AR': 'Artibonite', 'HT-CE': 'Centre', 'HT-GA': 'Grande-Anse', 'HT-NI': 'Nippes', 'HT-ND': 'Nord', 'HT-NE': 'Nord-Est', 'HT-NO': 'Nord-Ouest', 'HT-OU': 'Ouest', 'HT-SD': 'Sud', 'HT-SE': 'Sud-Est' }
+  const countryName = article.country_code ? new Intl.DisplayNames([lang === 'ht' ? 'fr' : lang], { type: 'region' }).of(article.country_code) : null
 
   let comments: Awaited<ReturnType<typeof getComments>> = []
+  let replies: Record<string, Awaited<ReturnType<typeof getComments>>> = {}
   let commentsAvailable = true
-  if (!isPreview) {
+  let likesAvailable = true
+  let likeCount = 0
+  let liked = false
     try {
       comments = await getComments(article.id, lang)
+      const rows = await Promise.all(comments.map(async comment => [comment.id, await getComments(article.id, lang, comment.id)] as const))
+      replies = Object.fromEntries(rows)
     } catch {
       commentsAvailable = false
     }
-  }
+    try {
+      likeCount = await getLikeCount(article.id, lang)
+      if (me?.permissions.includes('publications.like')) {
+        liked = (await protectedApi<{ liked: boolean }>(`/community/publications/${article.id}/likes/me?language=${lang}`)).liked
+      } else if (!me) {
+        const token = await readGuestToken()
+        if (token) liked = (await api<{ liked: boolean }>(`/community/guest/publications/${article.id}/likes/me?language=${lang}`, { headers: { 'X-Guest-Token': token } })).liked
+      }
+    } catch {
+      likesAvailable = false
+    }
+  const [articleAds, sidebarAds] = await adsPromise
 
   return (
-    <main className="article-shell">
-      {isPreview ? <p className="demo-article-note">{lang === 'ht' ? 'APÈSI · ATIK FIKTIF' : lang === 'fr' ? 'APERÇU · ARTICLE FICTIF' : 'PREVIEW · FICTIONAL ARTICLE'}</p> : null}
-      <Link className="back-link" href={`/${lang}${isPreview ? '?preview=1' : ''}`}>← {labels.back}</Link>
+    <main className="article-shell" data-language-paths={JSON.stringify(article.available_languages ?? { [lang]: slug })}>
+      <Link className="back-link" href={`/${lang}`}>← {labels.back}</Link>
       <article>
         <header className="article-header">
+          <nav className="article-classification" aria-label={lang === 'en' ? 'Article classification' : lang === 'ht' ? 'Klasifikasyon atik' : 'Classement de l’article'}>{article.geographic_scope ? <Link href={`/${lang}/actualites/${article.geographic_scope}`}>{scopeName}</Link> : null}{article.department_code ? <><span aria-hidden="true">/</span><Link href={`/${lang}/articles?geographic_scope=regional&department_code=${article.department_code}`}>{departmentNames[article.department_code] ?? article.department_code}</Link></> : null}{article.geographic_scope === 'international' && article.country_code ? <><span aria-hidden="true">/</span><Link href={`/${lang}/articles?geographic_scope=international&country_code=${article.country_code}`}>{countryName}</Link></> : null}{article.category ? <><span aria-hidden="true">/</span><Link href={article.category === 'vie-locale' || article.category === 'institutions' ? `/${lang}/themes/regions/${article.category}` : `/${lang}/rubriques/${article.category}`}>{taxonomyLabel(lang, article.category)}</Link></> : null}</nav>
           <p className="article-date">{labels.published} <time dateTime={article.published_at}>{formatDate(article.published_at, lang)}</time></p>
           <h1>{article.title}</h1>
           <p className="article-deck">{article.excerpt}</p>
         </header>
-        {cover ? <MediaFigure media={cover} cover demo={isPreview} /> : null}
+        <ArticleViewTracker id={article.id} language={lang} apiOrigin={publicApiOrigin()} />
+        {cover ? <MediaFigure media={cover} cover /> : null}
         <div className="article-body">
           {paragraphs.map((paragraph, index) => <p key={index}>{paragraph.trim()}</p>)}
-          {remaining.map((item) => <MediaFigure key={item.media_id} media={item} demo={isPreview} />)}
+          {remaining.map((item) => <MediaFigure key={item.media_id} media={item} />)}
         </div>
       </article>
-      {!isPreview ? <section className="comments" aria-labelledby="comments-heading">
-        <h2 id="comments-heading">{labels.comments}</h2>
-        {commentsAvailable ? (
-          comments.length > 0 ? (
-            <ol>{comments.map((comment) => (
-              <li key={comment.id}>
-                <p className="comment-meta"><strong>{comment.author_display_name}</strong> · <time dateTime={comment.created_at}>{formatDate(comment.created_at, lang)}</time></p>
-                <p>{comment.body}</p>
-              </li>
-            ))}</ol>
-          ) : <p className="comments__empty">{labels.noComments}</p>
-        ) : <p className="comments__empty">{labels.commentsUnavailable}</p>}
-        <div className="comment-compose">
-          <h3>{commentLabels.write}</h3>
-          {commentStatus && commentStatus in commentLabels && commentStatus !== 'write' && commentStatus !== 'body' && commentStatus !== 'send' && commentStatus !== 'loginLink' && commentStatus !== 'verify' ? (
-            <p className={commentStatus === 'pending' ? 'comment-notice' : 'comment-notice comment-notice--error'} role={commentStatus === 'pending' ? 'status' : 'alert'}>{commentLabels[commentStatus as keyof typeof commentLabels]}</p>
-          ) : null}
-          {!me ? <p>{commentLabels.login} <Link className="comment-login" href={`/compte/connexion?next=${encodeURIComponent(`/${lang}/articles/${slug}`)}`}>{commentLabels.loginLink}</Link></p>
-            : !me.email_verified ? <p>{commentLabels.verify}</p>
-            : !has(me, 'comments.create') ? <p>{commentLabels.forbidden}</p>
-            : <form action={submitComment.bind(null, lang, slug, article.id)} className="comment-form">
-              <label htmlFor="comment-body">{commentLabels.body}</label>
-              <textarea id="comment-body" name="body" minLength={1} maxLength={5000} rows={5} required />
-              <button type="submit">{commentLabels.send}</button>
-            </form>}
-        </div>
-      </section> : null}
+      <section className="article-actions" id="article-actions" aria-label={lang === 'ht' ? 'Patisipasyon ak pataj' : lang === 'en' ? 'Reactions and sharing' : 'Réactions et partage'}>
+        {likesAvailable ? <ArticleLike language={lang} publicationId={article.id} initialCount={likeCount} initialLiked={liked} /> : <span>{lang === 'en' ? 'Likes are temporarily unavailable.' : lang === 'ht' ? 'Mansyon renmen yo pa disponib kounye a.' : 'Les mentions J’aime sont momentanément indisponibles.'}</span>}
+        <ArticleShare language={lang} slug={slug} />
+      </section>
+      <CommentSection language={lang} slug={slug} publicationId={article.id} me={me} comments={comments} replies={replies} available={commentsAvailable} commentStatus={commentStatus} reportStatus={reportStatus} />
+      <AdvertisementPlacement advertisements={articleAds} apiOrigin={publicApiOrigin()} title={lang === 'ht' ? 'Piblisite' : lang === 'en' ? 'Advertisement' : 'Publicité'} />
+      <AdvertisementPlacement advertisements={sidebarAds} apiOrigin={publicApiOrigin()} title={lang === 'ht' ? 'Patnè nou yo' : lang === 'en' ? 'Our partners' : 'Nos partenaires'} />
     </main>
   )
 }

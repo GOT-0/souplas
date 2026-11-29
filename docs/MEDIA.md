@@ -8,7 +8,7 @@ et `editorial_live_media`. Le MVP gere les images JPEG, PNG et WebP fixes.
 Les reporters, editeurs et administrateurs peuvent importer une image avec
 `POST /api/v1/media`, en multipart : `file`, `title`, `credit` et `license`.
 Le titre, le credit et l'autorisation ou licence sont obligatoires. La session
-et la MFA des roles internes sont verifiees avant le traitement de l'image.
+et les permissions sont verifiees avant le traitement de l'image.
 
 Le fichier est identifie par son contenu, decode puis reencode. Le nom et le
 type MIME declares par le client ne determinent ni le chemin ni le format stocke.

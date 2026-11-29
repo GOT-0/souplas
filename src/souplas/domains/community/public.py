@@ -32,7 +32,7 @@ def visible_comments() -> Select[Comment]:
     parent_author = aliased(User)
     return (
         select(Comment)
-        .join(User, User.id == Comment.author_id)
+        .outerjoin(User, User.id == Comment.author_id)
         .join(Publication, Publication.id == Comment.publication_id)
         .join(
             LiveTranslation,
@@ -47,21 +47,20 @@ def visible_comments() -> Select[Comment]:
         .where(
             Comment.status == "approved",
             Publication.published_at.is_not(None),
-            User.status == UserStatus.ACTIVE,
-            User.deleted_at.is_(None),
             or_(
-                User.email_verified_at.is_not(None),
-                User.admin_approved_at.is_not(None),
+                Comment.guest_hash.is_not(None),
+                and_(User.status == UserStatus.ACTIVE, User.deleted_at.is_(None)),
             ),
             or_(
                 Comment.parent_id.is_(None),
                 and_(
                     parent.status == "approved",
-                    parent_author.status == UserStatus.ACTIVE,
-                    parent_author.deleted_at.is_(None),
                     or_(
-                        parent_author.email_verified_at.is_not(None),
-                        parent_author.admin_approved_at.is_not(None),
+                        parent.guest_hash.is_not(None),
+                        and_(
+                            parent_author.status == UserStatus.ACTIVE,
+                            parent_author.deleted_at.is_(None),
+                        ),
                     ),
                 ),
             ),

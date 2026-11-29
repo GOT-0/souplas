@@ -10,9 +10,10 @@ Un retour en arriere est refuse lorsque ces nouvelles tables contiennent des don
 Les editeurs et administrateurs peuvent preparer et consulter des campagnes.
 Seul un administrateur peut les activer, suspendre ou archiver. L'activation
 exige une personne qui n'a jamais cree ni modifie le contenu de la campagne.
+Le `super_admin` peut activer sa propre campagne ; l'evenement d'audit le signale.
 Les permissions explicites sont `advertising.read`, `advertising.write` et
 `advertising.manage`. Les images exigent aussi les droits de consultation des medias.
-La MFA et la validite de la session sont controlees pour les comptes internes.
+La validite de la session et les permissions sont controlees pour les comptes internes.
 
 Une campagne contient le nom de l'annonceur, un titre, une description, une URL
 HTTPS sans identifiants, requete ni fragment, une langue fr/ht/en, un emplacement
@@ -26,7 +27,7 @@ Routes sous `/api/v1/advertising` :
 |---|---|---|
 | POST / GET | `/campaigns` | Creation / liste privee |
 | GET / PUT | `/campaigns/{id}` | Consultation / remplacement du contenu |
-| POST | `/campaigns/{id}/activate` | Activation independante |
+| POST | `/campaigns/{id}/activate` | Activation independante, sauf pour `super_admin` |
 | POST | `/campaigns/{id}/pause` | Suspension |
 | POST | `/campaigns/{id}/archive` | Archivage definitif |
 | GET | `/campaigns/{id}/events` | Versions, acteurs, motifs et instantanes prives |
@@ -109,6 +110,12 @@ d'authentification identifient le compte concerne ; leur acteur reste nul
 lorsque la source ne le distingue pas. Les consentements publics n'ont pas
 d'acteur authentifie. L'affectation et la revocation d'un role partagent
 l'identifiant de leur attribution, avec deux actions distinctes.
+
+L'interface de rédaction expose les campagnes dans `/redaction/publicite`.
+Le tableau `/redaction/administration/statistiques` utilise les listes
+quotidiennes et leurs filtres. Les annonces actives sont affichées sur les
+pages publiques et les événements sont émis seulement après visibilité dans
+le navigateur ; voir [Pages publiques](PAGES_PUBLIQUES.md).
 
 ## Verification locale
 

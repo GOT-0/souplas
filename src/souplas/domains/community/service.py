@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import case, or_, select
+from sqlalchemy import case, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
@@ -193,6 +193,7 @@ class CommunityService:
                 source_revision=revision,
                 author_id=principal.user_id,
                 author_display_name=name,
+                status="approved",
                 **data.model_dump(),
             )
             self.session.add(comment)
@@ -227,7 +228,7 @@ class CommunityService:
                 raise CommunityError()
             await live_revision(self.session, comment.publication_id, comment.language)
             comment.body = data.body
-            comment.status = "pending"
+            comment.status = "approved"
             comment.moderated_by = None
             comment.moderated_at = None
             comment.moderation_reason = None
@@ -257,6 +258,7 @@ class CommunityService:
             "approve": ("pending", "rejected", "hidden"),
             "reject": ("pending",),
             "hide": ("approved",),
+            "delete": ("approved", "hidden"),
         }
         if comment.status not in allowed[data.decision]:
             raise CommunityError()
@@ -266,13 +268,9 @@ class CommunityService:
                     User.id == comment.author_id,
                     User.status == UserStatus.ACTIVE,
                     User.deleted_at.is_(None),
-                    or_(
-                        User.email_verified_at.is_not(None),
-                        User.admin_approved_at.is_not(None),
-                    ),
                 )
             )
-            if author is None:
+            if author is None and comment.guest_hash is None:
                 raise CommunityError()
             await live_revision(self.session, comment.publication_id, comment.language)
             if comment.parent_id is not None:
@@ -280,9 +278,12 @@ class CommunityService:
                 if parent is None:
                     raise CommunityNotFound()
                 await self._visible(parent)
-        comment.status = {"approve": "approved", "reject": "rejected", "hide": "hidden"}[
-            data.decision
-        ]
+        comment.status = {
+            "approve": "approved",
+            "reject": "rejected",
+            "hide": "hidden",
+            "delete": "deleted",
+        }[data.decision]
         comment.moderated_by = principal.user_id
         comment.moderated_at = self.auth.clock()
         comment.moderation_reason = data.reason

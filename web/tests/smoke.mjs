@@ -2,11 +2,19 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createCipheriv, randomBytes } from 'node:crypto'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright'
 
 const root = process.cwd()
+const testSessionKey = Buffer.alloc(32, 7)
+function testSession(accessToken) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', testSessionKey, iv)
+  const ciphertext = Buffer.concat([cipher.update(JSON.stringify({ access_token: accessToken, refresh_token: 'test-refresh', expires_in: 3600 })), cipher.final()])
+  return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url')
+}
 const artifactDir = join(root, 'tests', '.artifacts')
 mkdirSync(artifactDir, { recursive: true })
 
@@ -21,17 +29,23 @@ const articles = [
   'Des voix nouvelles dans les quartiers',
   'Regards sur la vie culturelle locale',
   'La jeunesse raconte ses projets',
+  'Un quartier imagine sa nouvelle bibliothèque',
+  'La politique publique sous le regard des citoyens',
 ].map((title, index) => ({
   id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
   language: 'fr',
   slug: `publication-de-test-${index + 1}`,
   title,
   excerpt: 'Une publication de démonstration pour vérifier la lecture et la mise en page du site public.',
-  published_at: `2025-01-${String(22 - index * 2).padStart(2, '0')}T12:00:00Z`,
+  published_at: `2025-01-${String(22 - index).padStart(2, '0')}T12:00:00Z`,
+  geographic_scope: index === 11 ? 'national' : 'regional',
+  category: index === 11 ? 'politique' : 'vie-locale',
+  topics: index === 11 ? ['faits-marquants'] : index === 0 ? ['sante'] : [],
 }))
 
 const cover = readFileSync(join(root, 'tests', 'fixtures', 'editorial-sample.png'))
 let unavailable = false
+let empty = false
 const response = (res, status, body, type = 'application/json') => {
   res.writeHead(status, { 'content-type': type })
   res.end(type === 'application/json' ? JSON.stringify(body) : body)
@@ -39,6 +53,19 @@ const response = (res, status, body, type = 'application/json') => {
 
 const mock = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost')
+  if (url.pathname === '/api/v1/auth/me') {
+    const editorial = req.headers.authorization === 'Bearer test-editor'
+    response(res, 200, { id: '00000000-0000-4000-8000-000000000301', email: 'lecteur@example.test', display_name: 'Camille Test', status: 'active', email_verified: true, permissions: editorial ? ['publications.read'] : ['comments.read_own'] })
+    return
+  }
+  if (url.pathname === '/api/v1/publications/geography/countries') {
+    response(res, 200, [{ code: 'HT', alpha3: 'HTI', name: 'Haiti', continent: 'America' }, { code: 'FR', alpha3: 'FRA', name: 'France', continent: 'Europe' }])
+    return
+  }
+  if (url.pathname === '/api/v1/publications/geography/departments') {
+    response(res, 200, [{ code: 'HT-OU', name: 'Ouest' }])
+    return
+  }
   if (url.pathname === '/api/v1/publications') {
     if (unavailable) {
       response(res, 503, { detail: 'Temporarily unavailable' })
@@ -47,7 +74,32 @@ const mock = createServer((req, res) => {
     const language = url.searchParams.get('language')
     const offset = Number(url.searchParams.get('offset') ?? 0)
     const limit = Number(url.searchParams.get('limit') ?? 20)
-    response(res, 200, language === 'fr' ? articles.slice(offset, offset + limit) : [])
+    const filtered = articles.filter(article => {
+      if (url.searchParams.has('geographic_scope') && article.geographic_scope !== url.searchParams.get('geographic_scope')) return false
+      if (url.searchParams.has('category') && article.category !== url.searchParams.get('category')) return false
+      if (url.searchParams.has('topic') && !article.topics.includes(url.searchParams.get('topic'))) return false
+      if (url.searchParams.get('major_issues') === 'true' && !article.topics.some(topic => ['environnement', 'sante', 'education', 'initiatives-citoyennes'].includes(topic))) return false
+      return true
+    })
+    response(res, 200, language === 'fr' && !empty ? filtered.slice(offset, offset + limit) : [])
+    return
+  }
+  if (url.pathname === '/api/v1/publications/search') {
+    const language = url.searchParams.get('language')
+    const offset = Number(url.searchParams.get('offset') ?? 0)
+    const limit = Number(url.searchParams.get('limit') ?? 12)
+    const query = (url.searchParams.get('q') ?? '').toLocaleLowerCase('fr')
+    const rubric = url.searchParams.get('rubric')
+    const scope = url.searchParams.get('geographic_scope')
+    const filtered = language === 'fr' && !empty ? articles.filter(article =>
+      (!query || article.title.toLocaleLowerCase('fr').includes(query)) &&
+      (!rubric || article.category === rubric) &&
+      (!scope || article.geographic_scope === scope)
+    ) : []
+    response(res, 200, {
+      items: filtered.slice(offset, offset + limit).map(article => ({ ...article, author_display_name: 'Auteur de test', cover_media: null })),
+      total: filtered.length, limit, offset,
+    })
     return
   }
   if (url.pathname === `/api/v1/publications/fr/${articles[0].slug}`) {
@@ -110,7 +162,7 @@ try {
   const base = `http://127.0.0.1:${port}`
   next = spawn(process.execPath, [join(root, 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(port)], {
     cwd: root,
-    env: { ...process.env, SOUPLAS_API_URL: `http://127.0.0.1:${mockAddress.port}` },
+    env: { ...process.env, SOUPLAS_API_URL: `http://127.0.0.1:${mockAddress.port}`, WEB_SESSION_KEY: testSessionKey.toString('base64') },
     stdio: 'ignore',
     windowsHide: true,
   })
@@ -119,19 +171,87 @@ try {
   const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
   browser = await chromium.launch({ headless: true, executablePath: existsSync(edge) ? edge : undefined })
   const desktop = await browser.newPage({ viewport: { width: 1487, height: 1058 }, deviceScaleFactor: 1 })
+  const editorialContext = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+  await editorialContext.addCookies([{ name: 'souplas_session', value: testSession('test-editor'), url: base }])
+  const editorialPage = await editorialContext.newPage()
+  await editorialPage.goto(`${base}/fr`)
+  await editorialPage.locator('.site-nav__profile summary').click()
+  const studioLink = editorialPage.getByRole('link', { name: /Espace rédaction/ })
+  assert.equal(await studioLink.getAttribute('href'), '/redaction')
+  await studioLink.click()
+  await editorialPage.waitForURL('**/redaction')
+  await editorialPage.getByRole('heading', { name: 'Bonjour, Camille Test.' }).waitFor()
+  await editorialPage.goto(`${base}/compte/profil`)
+  await editorialPage.getByRole('heading', { name: 'Mon profil' }).waitFor()
+  assert.equal(await editorialPage.getByText('Camille Test').count() > 0, true)
+  await editorialPage.screenshot({ path: join(artifactDir, 'profile-desktop.png'), fullPage: true })
+  await editorialPage.getByRole('link', { name: /Paramètres du compte/ }).click()
+  await editorialPage.getByRole('heading', { name: 'Paramètres du compte' }).waitFor()
+  await editorialPage.screenshot({ path: join(artifactDir, 'settings-desktop.png'), fullPage: true })
+  await editorialPage.setViewportSize({ width: 390, height: 844 })
+  await editorialPage.reload()
+  assert((await editorialPage.evaluate(() => document.documentElement.scrollWidth)) <= 390)
+  await editorialPage.screenshot({ path: join(artifactDir, 'settings-mobile.png'), fullPage: true })
+  await editorialContext.close()
+  const readerContext = await browser.newContext()
+  await readerContext.addCookies([{ name: 'souplas_session', value: testSession('test-reader'), url: base }])
+  const readerPage = await readerContext.newPage()
+  await readerPage.goto(`${base}/fr`)
+  await readerPage.locator('.site-nav__profile summary').click()
+  assert.equal(await readerPage.locator('.site-nav__studio-link').count(), 0)
+  await readerContext.close()
   await desktop.goto(`${base}/fr`)
   await assert.doesNotReject(() => desktop.getByRole('heading', { name: articles[0].title }).waitFor())
-  assert.equal(await desktop.getByRole('heading', { name: 'En ce moment' }).count(), 1)
+  assert.equal(await desktop.getByRole('heading', { name: 'Dernières actualités' }).count(), 1)
   assert.equal(await desktop.getByRole('heading', { name: 'Notre sélection' }).count(), 1)
   await desktop.screenshot({ path: join(artifactDir, 'home-desktop.png'), fullPage: true })
+  await desktop.goto(`${base}/fr/articles`)
+  await desktop.getByRole('heading', { name: 'Articles', exact: true }).waitFor()
+  assert.equal(await desktop.locator('.publication-card').count(), 12)
+  await desktop.goto(`${base}/fr/rubriques/sante`)
+  await desktop.getByRole('heading', { name: 'Santé', exact: true }).waitFor()
+  assert.equal(await desktop.locator('.publication-card').count(), 0)
+  await desktop.goto(`${base}/fr/actualites/national`)
+  await desktop.getByRole('heading', { name: 'Actualité nationale' }).waitFor()
+  assert.equal(await desktop.locator('.publication-card').count(), 1)
+  await desktop.goto(`${base}/fr/actualites/regional`)
+  await desktop.getByRole('heading', { name: 'Actualité régionale' }).waitFor()
+  assert.equal(await desktop.locator('.publication-card').count(), 11)
+  await desktop.goto(`${base}/fr/articles?q=biblioth%C3%A8que`)
+  await desktop.getByText(articles[10].title).waitFor()
+  assert.equal(await desktop.locator('.publication-card').count(), 1)
+  await desktop.goto(`${base}/fr/themes/regions`)
+  await desktop.getByRole('heading', { name: 'Régions', exact: true }).waitFor()
+  await desktop.locator('.theme-story').first().waitFor()
+  assert.equal(await desktop.locator('.theme-story').count(), 10)
+  await desktop.screenshot({ path: join(artifactDir, 'theme-desktop.png'), fullPage: true })
+  await desktop.getByRole('link', { name: /Vie locale/ }).first().click()
+  await desktop.waitForURL('**/fr/themes/regions/vie-locale')
+  await desktop.locator('.theme-story').first().waitFor()
+  assert.equal(await desktop.locator('.theme-story').count(), 10)
+  await desktop.getByRole('navigation', { name: 'Pagination' }).getByRole('link', { name: /Articles plus anciens/ }).click()
+  await desktop.waitForURL('**/fr/themes/regions/vie-locale?page=2')
+  await desktop.waitForFunction(() => document.querySelectorAll('.theme-story').length === 1)
+  assert.equal(await desktop.locator('.theme-story').count(), 1)
+  await desktop.goto(`${base}/fr/themes/grands-enjeux/sante`)
+  assert.equal(await desktop.locator('.theme-story').count(), 1)
+  assert.equal(await desktop.locator('.theme-story a[href="/fr/articles/publication-de-test-1"]').count(), 2)
+  await desktop.goto(`${base}/fr/themes/haiti/faits-marquants`)
+  assert.equal(await desktop.locator('.theme-story').count(), 1)
+  await desktop.goto(`${base}/en/themes/haiti`)
+  await desktop.getByRole('heading', { name: 'Haiti', exact: true }).waitFor()
+  await desktop.getByText('No articles in this section yet.').waitFor()
+  await desktop.goto(`${base}/ht/themes/regions`)
+  await desktop.getByRole('heading', { name: 'Rejyon', exact: true }).waitFor()
+  await desktop.goto(`${base}/fr`)
 
   await desktop.getByRole('heading', { name: articles[0].title }).getByRole('link').click()
   await desktop.waitForURL(/\/articles\//)
   await desktop.getByRole('heading', { name: 'Commentaires approuvés' }).waitFor()
   assert.equal(await desktop.getByRole('heading', { name: 'Commentaires approuvés' }).count(), 1)
   await desktop.getByRole('heading', { name: 'Participer à la discussion' }).waitFor()
-  assert.equal(await desktop.getByRole('link', { name: 'Se connecter' }).getAttribute('href'), `/compte/connexion?next=%2Ffr%2Farticles%2F${articles[0].slug}`)
-  assert.equal(await desktop.getByRole('textbox', { name: 'Votre commentaire' }).count(), 0)
+  assert.equal(await desktop.getByRole('textbox', { name: 'Votre commentaire' }).count(), 1)
+  assert.equal(await desktop.getByRole('textbox', { name: 'Pseudonyme' }).count(), 1)
   const image = desktop.getByAltText('Paysage côtier fictif utilisé pour un test')
   await image.waitFor()
   await image.scrollIntoViewIfNeeded()
@@ -141,16 +261,33 @@ try {
   })
   await desktop.screenshot({ path: join(artifactDir, 'article-desktop.png'), fullPage: true })
 
-  await desktop.getByRole('link', { name: 'EN', exact: true }).click()
-  await desktop.waitForURL('**/en')
-  assert(new URL(desktop.url()).pathname === '/en')
-  await desktop.getByRole('heading', { name: 'No articles have been published yet' }).waitFor()
+  await desktop.locator('.site-nav__language-menu summary').click()
+  await desktop.locator('.site-nav__language-menu').getByRole('link', { name: 'English' }).click()
+  await desktop.waitForURL('**/en/articles')
+  assert(new URL(desktop.url()).pathname === '/en/articles')
+  await desktop.getByText('No articles have been published yet', { exact: true }).waitFor()
 
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })
   await mobile.goto(`${base}/fr`)
   await mobile.getByRole('heading', { name: articles[0].title }).waitFor()
   const width = await mobile.evaluate(() => document.documentElement.scrollWidth)
   assert(width <= 390, `Mobile overflow: ${width}px`)
+  await mobile.goto(`${base}/fr/actualites/regional`)
+  await mobile.getByRole('heading', { name: 'Actualité régionale' }).waitFor()
+  assert((await mobile.evaluate(() => document.documentElement.scrollWidth)) <= 390)
+  await mobile.locator('.site-nav__news summary').click()
+  await mobile.locator('.site-nav__news-menu').getByRole('link', { name: 'Actualité nationale' }).click()
+  await mobile.waitForURL('**/fr/actualites/national')
+  await mobile.getByRole('heading', { name: 'Actualité nationale' }).waitFor()
+  assert.equal(await mobile.locator('.site-nav__news').evaluate(element => element.open), false)
+  await mobile.screenshot({ path: join(artifactDir, 'scope-mobile.png'), fullPage: true })
+  await mobile.goto(`${base}/fr/articles`)
+  assert((await mobile.evaluate(() => document.documentElement.scrollWidth)) <= 390)
+  await mobile.screenshot({ path: join(artifactDir, 'articles-mobile.png'), fullPage: true })
+  await mobile.goto(`${base}/fr/themes/grands-enjeux`)
+  assert((await mobile.evaluate(() => document.documentElement.scrollWidth)) <= 390)
+  await mobile.screenshot({ path: join(artifactDir, 'theme-mobile.png'), fullPage: true })
+  await mobile.goto(`${base}/fr`)
   await mobile.screenshot({ path: join(artifactDir, 'home-mobile.png'), fullPage: true })
   await mobile.getByRole('heading', { name: articles[0].title }).getByRole('link').click()
   await mobile.waitForURL(/\/articles\//)
@@ -169,12 +306,23 @@ try {
   assert.equal(missing?.status(), 404)
   await desktop.getByRole('heading', { name: 'Page introuvable' }).waitFor()
 
+  empty = true
+  await desktop.goto(`${base}/fr?preview=1`)
+  await desktop.getByRole('heading', { name: 'Aucun article publié pour le moment' }).waitFor()
+  assert.equal(await desktop.locator('.magazine-hero').count(), 0)
+  assert.equal(await desktop.locator('a[href*="/demo/"]').count(), 0)
+  await desktop.goto(`${base}/fr/articles`)
+  await desktop.getByText('Aucun article publié pour le moment', { exact: true }).waitFor()
+  empty = false
+
   unavailable = true
   await desktop.goto(`${base}/fr?page=3`)
   await desktop.getByRole('heading', { name: 'Les articles sont momentanément indisponibles' }).waitFor()
+  await desktop.goto(`${base}/fr/themes/regions`)
+  await desktop.getByRole('alert').getByText('Réessayez dans quelques instants.').waitFor()
   unavailable = false
 
-  console.log('Smoke test passed: home, article, media, comments, locale, 404, API outage, mobile layout.')
+  console.log('Smoke test passed: editorial access, profile, settings, home, article, media, comments, locale, 404, API outage, mobile layout.')
   console.log(`Screenshots: ${artifactDir}`)
 } finally {
   await browser?.close()

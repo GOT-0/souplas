@@ -3,9 +3,11 @@ import { ApiError, api, readSession, seal, type SessionTokens } from '@/lib/priv
 
 export async function GET(request: NextRequest) {
   const target = request.nextUrl.searchParams.get('next') ?? '/redaction'
-  const safeTarget = target === '/compte/mfa' ? target : '/redaction'
+  const safeTarget = target === '/compte/commentaires' || /^\/redaction(?:\/[a-z0-9_-]+)*$/.test(target) ? target : '/redaction'
   const session = await readSession()
-  if (!session) return NextResponse.redirect(new URL('/compte/connexion', request.url))
+  const loginUrl = new URL('/compte/connexion', request.url)
+  if (safeTarget === '/compte/commentaires') loginUrl.searchParams.set('next', safeTarget)
+  if (!session) return NextResponse.redirect(loginUrl)
   try {
     const tokens = await api<SessionTokens>('/auth/refresh', { method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token }) })
     const response = NextResponse.redirect(new URL(safeTarget, request.url))
@@ -15,7 +17,7 @@ export async function GET(request: NextRequest) {
     return response
   } catch (error) {
     if (!(error instanceof ApiError)) throw error
-    const response = NextResponse.redirect(new URL('/compte/connexion', request.url))
+    const response = NextResponse.redirect(loginUrl)
     response.cookies.delete('souplas_session')
     return response
   }

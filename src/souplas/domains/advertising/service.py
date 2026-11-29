@@ -14,7 +14,7 @@ from souplas.domains.advertising.errors import (
 )
 from souplas.domains.auth.service import AuthService, Principal
 from souplas.domains.identity.rbac import PermissionCode as P
-from souplas.domains.identity.rbac import PermissionDenied, get_permissions
+from souplas.domains.identity.rbac import PermissionDenied, get_permissions, has_permission
 from souplas.models.advertising import Advertisement, AdvertisementEvent
 from souplas.models.identity import User
 from souplas.models.media import MediaAsset
@@ -74,10 +74,21 @@ class AdvertisingService:
         return row
 
     async def _record(
-        self, principal: Principal, row: Advertisement, action: str, reason: str | None = None
+        self,
+        principal: Principal,
+        row: Advertisement,
+        action: str,
+        reason: str | None = None,
+        super_admin_override: bool = False,
     ) -> AdvertisementResponse:
         await self.session.flush()
         response = AdvertisementResponse.model_validate(row)
+        details: dict[str, object] = {
+            "snapshot": response.model_dump(mode="json"),
+            "reason": reason,
+        }
+        if super_admin_override:
+            details["super_admin_override"] = True
         self.session.add(
             AdvertisementEvent(
                 advertisement_id=row.id,
@@ -85,7 +96,7 @@ class AdvertisingService:
                 version=row.version,
                 action=f"advertisement.{action}",
                 occurred_at=self.auth.clock(),
-                details={"snapshot": response.model_dump(mode="json"), "reason": reason},
+                details=details,
             )
         )
         await self.session.flush()
@@ -135,6 +146,7 @@ class AdvertisingService:
     ) -> AdvertisementResponse:
         async with self._transaction(principal, P.ADVERTISING_MANAGE):
             row = await self._campaign(identifier, data.expected_version)
+            super_admin_override = False
             if action == "activate":
                 if row.status not in ("draft", "paused") or row.ends_at <= self.auth.clock():
                     raise AdvertisingError()
@@ -149,7 +161,10 @@ class AdvertisingService:
                         )
                     )
                 )
-                if row.created_by == principal.user_id or contributor:
+                super_admin_override = row.created_by == principal.user_id or bool(contributor)
+                if super_admin_override and not await has_permission(
+                    self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
+                ):
                     raise PermissionDenied()
                 row.status, row.activated_by, row.activated_at = (
                     "active",
@@ -164,7 +179,9 @@ class AdvertisingService:
             else:
                 raise AdvertisingError()
             row.version += 1
-            return await self._record(principal, row, event, data.reason)
+            return await self._record(
+                principal, row, event, data.reason, super_admin_override=super_admin_override
+            )
 
     async def get(self, principal: Principal, identifier: uuid.UUID) -> AdvertisementResponse:
         async with self._transaction(principal, P.ADVERTISING_READ):

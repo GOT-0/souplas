@@ -13,10 +13,48 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from souplas.db.base import Base, TimestampMixin
+
+SCOPE_CONSTRAINT = """
+COALESCE(CASE
+    WHEN geographic_scope IS NULL THEN
+        category IS NULL AND country_code IS NULL
+        AND department_code IS NULL AND locality IS NULL
+        AND cardinality(topics) = 0
+    WHEN geographic_scope = 'regional' THEN
+        country_code = 'HT'
+        AND (department_code IS NOT NULL OR geography_needs_review)
+        AND (category IS NOT NULL OR geography_needs_review)
+    WHEN geographic_scope = 'national' THEN
+        country_code = 'HT' AND department_code IS NULL AND locality IS NULL
+        AND (category IS NOT NULL OR geography_needs_review)
+    WHEN geographic_scope = 'international' THEN
+        country_code IS NOT NULL AND country_code <> 'HT'
+        AND department_code IS NULL AND category IS NOT NULL
+    ELSE false
+END, false)
+"""
+
+CATEGORY_CONSTRAINT = """
+category IS NULL OR category IN (
+    'editorial','economie','sport','societe','culture','politique',
+    'geopolitique','education','sante','environnement',
+    'technologie-numerique','justice-securite','sciences-recherche',
+    'faits-marquants'
+)
+"""
+
+TOPICS_CONSTRAINT = """
+topics <@ ARRAY[
+    'editorial','economie','sport','societe','culture','politique',
+    'geopolitique','education','sante','environnement',
+    'technologie-numerique','justice-securite','sciences-recherche',
+    'faits-marquants','initiatives-citoyennes'
+]::varchar[]
+"""
 
 
 class Publication(TimestampMixin, Base):
@@ -30,6 +68,22 @@ class Publication(TimestampMixin, Base):
     source_report_version: Mapped[int] = mapped_column()
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     original_language: Mapped[str] = mapped_column(String(5))
+    geographic_scope: Mapped[str | None] = mapped_column(String(15))
+    category: Mapped[str | None] = mapped_column(String(40))
+    country_code: Mapped[str | None] = mapped_column(
+        String(2),
+        ForeignKey("geo_countries.code", name="fk_editorial_country", ondelete="RESTRICT"),
+    )
+    department_code: Mapped[str | None] = mapped_column(
+        String(5),
+        ForeignKey(
+            "geo_haiti_departments.code", name="fk_editorial_department", ondelete="RESTRICT"
+        ),
+    )
+    locality: Mapped[str | None] = mapped_column(String(120))
+    legacy_category: Mapped[str | None] = mapped_column(String(40))
+    geography_needs_review: Mapped[bool] = mapped_column(default=False, server_default="false")
+    topics: Mapped[list[str]] = mapped_column(ARRAY(String(40)), default=list, server_default="{}")
     status: Mapped[str] = mapped_column(String(20), default="draft", server_default="draft")
     version: Mapped[int] = mapped_column(default=1, server_default="1")
     submitted_by: Mapped[uuid.UUID | None] = mapped_column(
@@ -48,6 +102,18 @@ class Publication(TimestampMixin, Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint("original_language IN ('fr', 'ht', 'en')", name="original_language"),
+        CheckConstraint(
+            SCOPE_CONSTRAINT,
+            name="taxonomy_scope_category",
+        ),
+        CheckConstraint(
+            CATEGORY_CONSTRAINT,
+            name="taxonomy_category",
+        ),
+        CheckConstraint(
+            TOPICS_CONSTRAINT,
+            name="taxonomy_topics",
+        ),
         ForeignKeyConstraint(
             ["id", "published_version"],
             ["editorial_revisions.publication_id", "editorial_revisions.version"],
@@ -75,16 +141,35 @@ class Publication(TimestampMixin, Base):
             "status NOT IN ('submitted', 'approved', 'published') OR submitted_by IS NOT NULL",
             name="submission_actor",
         ),
-        CheckConstraint(
-            "approved_by IS NULL OR (approved_by <> created_by AND approved_by <> submitted_by)",
-            name="independent_approval",
-        ),
         CheckConstraint("version > 0", name="version_positive"),
         Index("ix_editorial_publications_submitted_by", "submitted_by"),
         Index("ix_editorial_publications_approved_by", "approved_by"),
         Index("ix_editorial_publications_created_by", "created_by"),
         Index("ix_editorial_publications_created", "created_at", "id"),
+        Index("ix_editorial_publications_scope_category", "geographic_scope", "category"),
+        Index(
+            "ix_editorial_publications_geo",
+            "geographic_scope",
+            "department_code",
+            "country_code",
+            "category",
+        ),
+        Index("ix_editorial_publications_topics", "topics", postgresql_using="gin"),
     )
+
+
+class Country(Base):
+    __tablename__ = "geo_countries"
+    code: Mapped[str] = mapped_column(String(2), primary_key=True)
+    alpha3: Mapped[str] = mapped_column(String(3), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    continent: Mapped[str] = mapped_column(String(20))
+
+
+class HaitiDepartment(Base):
+    __tablename__ = "geo_haiti_departments"
+    code: Mapped[str] = mapped_column(String(5), primary_key=True)
+    name: Mapped[str] = mapped_column(String(50))
 
 
 class PublicationTranslation(TimestampMixin, Base):
@@ -157,7 +242,7 @@ class PublicationEvent(Base):
         ),
         UniqueConstraint("publication_id", "version", name="uq_editorial_events_version"),
         CheckConstraint(
-            "action IN ('publication.created', 'translation.added', "
+            "action IN ('publication.created', 'taxonomy.updated', 'translation.added', "
             "'translation.updated', 'publication.restored', 'publication.submitted', "
             "'publication.approved', 'publication.changes_requested', 'publication.published', "
             "'publication.reopened', 'publication.withdrawn', 'media.attached', "

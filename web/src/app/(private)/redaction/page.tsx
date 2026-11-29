@@ -8,13 +8,16 @@ const cards = [
   { permission: 'reporting.read_own', href: '/redaction/rapports', label: 'Rapports', description: 'Rédiger des enquêtes à partir des sujets acceptés.', index: '02' },
   { permission: 'publications.read', href: '/redaction/publications', label: 'Publications', description: 'Préparer les versions linguistiques, relire et publier.', index: '03' },
   { permission: 'media.read_own', href: '/redaction/medias', label: 'Médias', description: 'Ajouter les images et préparer leurs crédits.', index: '04' },
-  { permission: 'users.read', href: '/redaction/equipe', label: 'Équipe et rôles', description: 'Retrouver les comptes et gérer les accès autorisés.', index: '05' },
-  { permission: 'analytics.read', href: '/redaction/administration', label: 'Administration', description: 'Consulter les indicateurs, modérer et suivre les actions.', index: '06' },
+  { permission: 'newsletter.read', href: '/redaction/newsletter', label: 'Newsletter', description: 'Préparer et suivre les campagnes par langue.', index: '05' },
+  { permission: 'advertising.read', href: '/redaction/publicite', label: 'Publicité', description: 'Préparer les annonces et leur calendrier de diffusion.', index: '06' },
+  { permission: 'users.read', href: '/redaction/equipe', label: 'Équipe et rôles', description: 'Retrouver les comptes et gérer les accès autorisés.', index: '06' },
+  { permission: 'analytics.read', href: '/redaction/administration', label: 'Administration', description: 'Consulter les indicateurs, modérer et suivre les actions.', index: '07' },
 ] as const
 
 function visible(me: Me, permission: string): boolean {
   if (permission === 'reporting.read_own') return has(me, permission) || has(me, 'reporting.read_all')
   if (permission === 'media.read_own') return has(me, permission) || has(me, 'media.read_all')
+  if (permission === 'analytics.read') return ['analytics.read', 'comments.moderate', 'audit.read', 'newsletter.subscribers.read'].some(item => has(me, item))
   return has(me, permission)
 }
 

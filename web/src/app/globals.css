@@ -5,7 +5,7 @@
   --muted: #5e5a58;
   --rule: #aaa6a2;
   --accent: #bd0717;
-  --serif: Georgia, 'Times New Roman', serif;
+  --serif : Georgia, 'Times New Roman', serif;
   --sans: Candara, 'Segoe UI', Arial, sans-serif;
 }
 
@@ -53,7 +53,8 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outlin
 }
 
 .site-nav { font-size: 18px; font-weight: 600; }
-.site-nav__home { border-bottom: 3px solid var(--accent); padding: 7px 0 8px; }
+.site-nav__home { padding: 7px 0 8px; }
+.site-nav__home[aria-current="page"], .site-nav__active { border-bottom: 3px solid var(--accent); }
 .site-nav__divider { width: 1px; height: 32px; background: var(--muted); }
 .site-nav__languages { gap: 25px; font-weight: 400; }
 .site-nav__languages .is-active { color: var(--accent); font-weight: 700; }
@@ -193,10 +194,23 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outlin
 .article-body { font-size: 18px; line-height: 1.55; }
 .article-body p { margin: 0 0 20px; white-space: pre-line; overflow-wrap: anywhere; }
 .article-body .article-media { margin: 28px 0; }
+.article-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 18px 32px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--rule); margin-top: 38px; padding: 18px 0; font: 600 14px/1.4 var(--sans); }
+.article-actions__likes, .article-actions__likes form, .article-share { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.article-actions__likes p { width: 100%; margin: 0; color: #a22b18; }
+.like-button, .article-share button { border: 1px solid var(--accent); border-radius: 2px; padding: 9px 13px; color: var(--accent); background: transparent; font: inherit; cursor: pointer; }
+.like-button--active, .like-button:hover, .article-share button:hover { color: white; background: var(--accent); }
+.article-share > span:first-child { color: var(--muted); }
+.article-share a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.article-share__status { width: 100%; color: #23613e; }
 .comments { border-top: 1px solid var(--ink); margin-top: 25px; padding-top: 12px; }
 .comments h2 { margin-bottom: 12px; font-size: 31px; }
 .comments li { margin: 0 0 18px; }
 .comments li p { margin: 0; overflow-wrap: anywhere; }
+.comment-replies { margin: 15px 0 0 20px; padding-left: 18px; border-left: 2px solid var(--rule); }
+.comment-reply { padding-top: 10px; }
+.comment-action { margin-top: 10px; max-width: 650px; }
+.comment-action summary { width: fit-content; color: var(--accent); cursor: pointer; font-size: 14px; font-weight: 700; }
+.comment-action .comment-form { margin-top: 12px; }
 .comment-meta { font-size: 14px; }
 .comment-meta time, .comments__empty { color: var(--muted); }
 .comments__empty { margin-top: 0; }
@@ -204,9 +218,13 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outlin
 .comment-compose h3 { margin: 0 0 12px; font: 700 25px/1.2 var(--serif); }
 .comment-compose > p { color: var(--muted); }
 .comment-login { color: var(--accent); text-decoration: underline; text-underline-offset: 4px; }
+.comment-entry { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; }
+.comment-entry__primary { display:inline-block; padding:11px 18px; color:#fff; background:var(--accent); font:700 15px var(--sans); }
+.comment-entry__primary:hover { background:#8d0612; }
 .comment-form { display: grid; gap: 12px; max-width: 650px; }
 .comment-form label { font-weight: 700; }
 .comment-form textarea { width: 100%; resize: vertical; min-height: 130px; padding: 12px; border: 1px solid var(--rule); color: var(--ink); background: white; font: inherit; }
+.comment-form select { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--rule); color: var(--ink); background: white; font: inherit; }
 .comment-form button { justify-self: start; border: 0; padding: 11px 18px; color: white; background: var(--accent); font: 700 15px var(--sans); cursor: pointer; }
 .comment-form button:hover { background: #8d0612; }
 .comment-notice { color: #23613e !important; font-weight: 700; }

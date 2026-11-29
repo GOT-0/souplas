@@ -33,6 +33,7 @@ async def _claim(
     factory: async_sessionmaker[AsyncSession],
     now: datetime,
     visited: set[uuid.UUID],
+    max_attempts: int = 5,
 ) -> tuple[bool, Claim | None]:
     async with factory() as session, session.begin():
         candidate = (
@@ -136,7 +137,7 @@ async def _claim(
         if reason is not None:
             discard(delivery, reason)
             return True, None
-        if delivery.attempts >= 5:
+        if delivery.attempts >= max_attempts:
             delivery.status, delivery.payload_ciphertext = "failed", None
             delivery.lease_id, delivery.locked_until = None, None
             delivery.last_error = "attempt_limit"
@@ -161,7 +162,7 @@ async def send_newsletter_mail(
         return 0
     sent, visited = 0, set[uuid.UUID]()
     for _ in range(limit):
-        available, claim = await _claim(factory, clock(), visited)
+        available, claim = await _claim(factory, clock(), visited, settings.mail_max_attempts)
         if not available:
             break
         if claim is None:
@@ -199,7 +200,7 @@ async def send_newsletter_mail(
                 )
                 delivery.last_error = None
                 sent += 1
-            elif delivery.attempts >= 5:
+            elif delivery.attempts >= settings.mail_max_attempts:
                 delivery.status, delivery.payload_ciphertext, delivery.last_error = (
                     "failed",
                     None,
@@ -208,6 +209,6 @@ async def send_newsletter_mail(
             else:
                 delivery.last_error = error
                 delivery.next_attempt_at = clock() + timedelta(
-                    seconds=60 * 2 ** (delivery.attempts - 1)
+                    seconds=settings.mail_retry_seconds * 2 ** (delivery.attempts - 1)
                 )
     return sent

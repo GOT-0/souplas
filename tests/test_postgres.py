@@ -6,7 +6,9 @@ from collections.abc import AsyncIterator
 
 import pytest
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
@@ -40,7 +42,9 @@ async def test_migrated_schema_matches_models(connection: AsyncConnection) -> No
         context = MigrationContext.configure(
             sync_connection, opts={"compare_type": True, "compare_server_default": True}
         )
-        assert context.get_current_revision() == "0011_manual_account_activation"
+        assert context.get_current_revision() == ScriptDirectory.from_config(
+            Config("alembic.ini")
+        ).get_current_head()
         assert set(inspect(sync_connection).get_table_names()) == {
             *Base.metadata.tables,
             "alembic_version",

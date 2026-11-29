@@ -21,6 +21,13 @@ et de la restauration.
 Les valeurs de `priority` ne creent aucun droit ni heritage implicite.
 Les permissions sont exclusivement les associations explicites en base.
 
+La migration `0016_super_admin` ajoute `super_admin.manage` et le rôle `super_admin`, avec
+une attribution explicite de chaque permission du catalogue courant. Le rôle `admin` ne reçoit
+pas `super_admin.manage`. Chaque nouvelle permission ajoutée ultérieurement doit être attribuée
+explicitement à `super_admin` par sa migration.
+La migration `0017_super_admin_reviews` conserve les contrôles de validation en base et
+autorise l'exception personnelle uniquement pour ce rôle actif.
+
 ## Controle applicatif
 
 Le domaine `souplas.domains.identity.rbac` expose `get_permissions`,
@@ -39,6 +46,9 @@ services de profil devront egalement verifier leur proprietaire.
 ## Attribution et revocation
 
 `assign_role` exige `roles.assign` et `revoke_role` exige `roles.revoke`.
+Attribuer ou révoquer `super_admin` exige aussi `super_admin.manage`. La révocation du dernier
+super administrateur actif est refusée. La promotion initiale d'un administrateur existant se fait
+avec `uv run python -m souplas.cli promote-super-admin`, après vérification de son mot de passe.
 Chaque operation possede sa transaction si aucune n'est ouverte ; sinon elle
 utilise un savepoint dans la transaction de l'appelant, qui doit la valider.
 Une session dediee avec `expire_on_commit=False` permet de lire
@@ -57,8 +67,8 @@ une nouvelle ligne. Une erreur annule la transaction.
 
 Le premier administrateur est provisionne par la commande locale
 `uv run python -m souplas.cli create-admin` ; aucune auto-attribution publique
-n'est exposee. Les routes protegees exigent une session et la MFA pour les
-roles internes. Voir [AUTHENTICATION.md](AUTHENTICATION.md).
+n'est exposee. Les routes protegees exigent une session valide et la permission
+correspondante. Voir [AUTHENTICATION.md](AUTHENTICATION.md).
 
 ## Migration et verification
 

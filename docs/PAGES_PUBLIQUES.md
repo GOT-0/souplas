@@ -1,21 +1,44 @@
 # Pages publiques de SouPlas
 
-Le site public est dans `web/`. Il lit l'API FastAPI ; PostgreSQL reste accessible uniquement par le backend. Next.js rend les articles côté serveur pour que le titre, le texte et les métadonnées soient présents dans le HTML.
+Le site Next.js dans `web/` lit l'API FastAPI ; PostgreSQL reste accessible uniquement par le
+backend. Les pages affichent les articles réellement enregistrés, approuvés et publiés dans la
+langue demandée. Les brouillons, les publications retirées et les traductions non publiées
+n'apparaissent pas. Aucun mode de démonstration ni contenu de remplacement n'est disponible.
 
-| URL | Rôle | Source |
-|---|---|---|
-| `/` | Redirection vers `/fr` | Configuration Next.js |
-| `/fr`, `/ht`, `/en` | Accueil, articles publiés, navigation et pagination | `GET /api/v1/publications` |
-| `/{lang}/articles/{slug}` | Lecture, médias publiés et commentaires approuvés | API publications et commentaires |
-| URL inconnue | Page introuvable | Next.js |
+| URL | Source et fonction |
+|---|---|
+| `/fr`, `/ht`, `/en` | Accueil et pagination depuis `GET /api/v1/publications` |
+| `/{lang}/articles` | Liste des publications et recherche depuis `GET /api/v1/publications/search` |
+| `/{lang}/rubriques/{rubric}` | Articles publiés de la rubrique |
+| `/{lang}/themes/{theme}` | Articles publiés du thème |
+| `/{lang}/themes/{theme}/{section}` | Articles publiés de la section |
+| `/{lang}/articles/{slug}` | Texte, médias, commentaires, mentions J’aime et partage |
+| `/{lang}/commentaires` | Liste des articles dont les commentaires sont consultables |
 
-L'accueil distingue une liste vide d'une API indisponible. Un article absent répond en 404. Le changement de langue dans l'en-tête revient à l'accueil de la langue choisie, car l'API publique ne fournit pas encore les slugs des traductions d'un même article.
+Une liste vide affiche un état vide traduit, tout en conservant l'en-tête, la navigation et la
+newsletter. Une API indisponible affiche un message d'erreur distinct. Un article absent renvoie
+une page 404. Les médias affichés proviennent exclusivement de la bibliothèque liée à la version
+publiée. Les cartes sans image utilisent le monogramme SouPlas comme élément de mise en page.
 
-L'en-tête mène maintenant à la connexion. Les pages de compte et l'espace de rédaction sont décrits dans [Comptes et espace de rédaction](INTERFACES_PRIVEES.md).
+Les thèmes **Régions**, **Haïti** et **Grands enjeux** filtrent les données de taxonomie de la
+version publiée. Une publication régionale liée au sujet « Santé » peut apparaître à la fois dans
+« Régions » et « Grands enjeux / Santé ». Les traductions absentes restent absentes des listes de
+leur langue. Le changement de langue dans l'en-tête ramène à l'accueil de la langue choisie.
 
-## Démarrer
+Sous un article publié, seuls les commentaires approuvés sont visibles par tous. Un compte
+connecté ayant les permissions nécessaires peut commenter, répondre, signaler et aimer. Une
+seule mention J’aime active est comptée par compte et publication, toutes langues confondues.
+Le lien de connexion peut ramener le lecteur à l'article demandé. Les liens de partage utilisent
+l'URL réelle de l'article affiché.
 
-Depuis le dépôt, démarrer PostgreSQL et FastAPI comme indiqué dans `README.md`. Dans un second terminal :
+Les annonces actives sont demandées à l'API selon leur langue, emplacement et calendrier.
+Les vues d'articles et les impressions d'annonces sont mesurées à l'aide de reçus anonymes.
+Le navigateur demande les médias via la route Next.js `/api/v1/media/{id}/content`, qui relaie
+uniquement les images publiques depuis FastAPI.
+
+## Démarrage
+
+Démarrez PostgreSQL et FastAPI selon le [README](../README.md). Dans un second terminal :
 
 ```powershell
 Set-Location web
@@ -24,20 +47,19 @@ npm.cmd run init:session
 npm.cmd run dev
 ```
 
-Ouvrir `http://localhost:3000`. `SOUPLAS_API_URL` pointe par défaut vers `http://127.0.0.1:8000` depuis le serveur Next.js ; adapter `web/.env.local` si l'API est ailleurs. Le navigateur demande les médias via `/api/v1/media/{id}/content`, une route Next.js qui relaie uniquement les images publiques vers FastAPI. Aucun identifiant PostgreSQL n'est nécessaire dans `web/`.
+Ouvrez <http://localhost:3000/fr>. `SOUPLAS_API_URL` pointe par défaut vers
+`http://127.0.0.1:8000` depuis Next.js ; adaptez `web/.env.local` si nécessaire. Le navigateur
+utilise `SOUPLAS_PUBLIC_API_URL` pour les mesures ; cette origine doit être autorisée dans
+`CORS_ORIGINS` côté FastAPI. Aucun identifiant PostgreSQL n'est nécessaire dans `web/`.
 
-Pour voir la maquette avec des articles, ouvrir `http://localhost:3000/ht` en mode développement : si aucune publication réelle n'est disponible, dix articles et trois illustrations fictifs remplissent l'accueil. `?preview=1` force cet aperçu même si des articles réels existent; `?preview=0` affiche l'état réel. Les liens des articles fictifs mènent à leurs pages de démonstration. L'aperçu est signalé sur les pages et son formulaire newsletter est désactivé. Ces données ne sont jamais enregistrées dans PostgreSQL et ne sont jamais affichées par le build de production.
-
-Pour tester le rendu sans toucher à PostgreSQL, exécuter `npm.cmd run build`, puis `npm.cmd run test:smoke` dans `web/`. Le test lance une API locale fictive, vérifie les parcours dans Edge et enregistre temporairement les captures dans `web/tests/.artifacts/`.
-
-## À ajouter ensuite
-
-- Réponses, signalements et suivi de ses commentaires dans l'interface. Le formulaire de commentaire sur un article est disponible pour les comptes déjà autorisés; la validation reste assurée par l'API et la modération existante. Le lien de connexion ramène le lecteur sur l'article après authentification.
-- Confirmation email des demandes newsletter; le formulaire public enregistre déjà le consentement et laisse la demande en statut `pending` jusqu'à la configuration SMTP.
-- Pages de présentation, contact et informations de confidentialité une fois leur contenu validé par l'équipe.
-- Recherche, rubriques et filtres quand les données et endpoints correspondants existent.
-- Enrichissement de l'espace de rédaction initial : historique des révisions, retrait et tableaux de suivi.
+Pour vérifier le rendu sans écrire en base, `npm.cmd run build` puis `npm.cmd run test:smoke`
+utilisent une API de test temporaire. Les données de ce test ne sont jamais affichées par le
+site lorsqu'il fonctionne normalement. Les tests `test:reader` et `test:workspace` vérifient les
+parcours de compte et de rédaction avec des réponses API simulées.
 
 ## Direction visuelle
 
-La page d'accueil suit la référence magazine retenue par l'équipe : bande supérieure, logo SouPlas, article principal sur une grande photo, deux brèves superposées, nouvelles en colonnes et sélection d'articles. La couleur de marque est `#bd0717`, avec noir, blanc et gris; Candara sert de police d'interface lorsque disponible. Les photos des publications réelles proviennent uniquement de leurs médias; les trois illustrations de l'aperçu sont dans `web/public/demo/`. Le logo noir avec le « P » rouge est dans `web/public/brand/souplas-wordmark-red.png`. Sa version web est dérivée de l'image fournie dans la conversation; le fichier source officiel pourra la remplacer pour une fidélité parfaite.
+L'accueil conserve l'organisation magazine : bande supérieure, logo, article principal, brèves,
+nouvelles en colonnes et sélection d'articles. La couleur de marque est `#bd0717`. Les images
+proviennent des médias des publications ; le logo se trouve dans
+`web/public/brand/souplas-wordmark-red.png`.

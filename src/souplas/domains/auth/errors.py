@@ -27,6 +27,11 @@ class BootstrapRefused(AuthError):
     message = "Un administrateur ou un compte avec cette adresse existe deja."
 
 
+class SuperAdminBootstrapRefused(AuthError):
+    status_code = 409
+    message = "Un super administrateur existe deja."
+
+
 class AccountAlreadyActive(AuthError):
     status_code = 409
     message = "Ce compte ne peut plus etre active."

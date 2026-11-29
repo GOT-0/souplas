@@ -3,8 +3,12 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Connection, delete, func, select, update
 from sqlalchemy.exc import DBAPIError
 
 from souplas.api.dependencies import get_auth_service, get_public_advertising_service
@@ -155,6 +159,30 @@ async def test_any_historical_content_contributor_cannot_activate(auth_db, repor
         )
         with pytest.raises(PermissionDenied):
             await service.transition(actors.admin.principal, row.id, "activate", action(3))
+    await auth_db.grant_super_admin(actors.admin.principal.user_id)
+    async with auth_db.service() as auth:
+        activated = await AdvertisingService(auth).transition(
+            actors.admin.principal, row.id, "activate", action(3)
+        )
+        assert activated.status == "active"
+    details = await auth_db.connection.scalar(
+        select(AdvertisementEvent.details).where(
+            AdvertisementEvent.advertisement_id == row.id,
+            AdvertisementEvent.action == "advertisement.activated",
+        )
+    )
+    assert details is not None and details["super_admin_override"] is True
+
+    def downgrade(sync_connection: Connection) -> None:
+        revision = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+            "0017_super_admin_reviews"
+        )
+        assert revision is not None
+        with Operations.context(MigrationContext.configure(sync_connection)):
+            revision.module.downgrade()
+
+    with pytest.raises(RuntimeError, match="self-review and its audit history"):
+        await auth_db.connection.run_sync(downgrade)
 
 
 @pytest.mark.parametrize("role", ["reader", "reporter", "other"])

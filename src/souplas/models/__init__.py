@@ -11,8 +11,16 @@ from souplas.models.auth import (
     AuthThrottle,
     MFARecoveryCode,
 )
-from souplas.models.community import Comment, CommentEvent, CommentReport, ReportEvent
+from souplas.models.community import (
+    Comment,
+    CommentEvent,
+    CommentReport,
+    PublicationLike,
+    ReportEvent,
+)
 from souplas.models.editorial import (
+    Country,
+    HaitiDepartment,
     LiveTranslation,
     Publication,
     PublicationEvent,
@@ -52,8 +60,10 @@ __all__ = [
     "NewsletterSubscriber",
     "NewsletterSubscriberEvent",
     "Comment",
+    "Country",
     "CommentEvent",
     "CommentReport",
+    "PublicationLike",
     "ReportEvent",
     "MediaAsset",
     "MediaEvent",
@@ -67,6 +77,7 @@ __all__ = [
     "AuthThrottle",
     "MFARecoveryCode",
     "LiveTranslation",
+    "HaitiDepartment",
     "Permission",
     "Proposal",
     "Publication",

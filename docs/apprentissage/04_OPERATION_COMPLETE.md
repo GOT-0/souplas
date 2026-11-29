@@ -56,8 +56,8 @@ mot de passe, ni le jeton brut. `get_advertising_service` construit le service
 avec `AuthService`. Dans le chemin normal de l'application, les dependances
 utilisent la meme session de requete fournie par `get_db_session`.
 
-Une session valide etablit l'identite. La permission et la MFA interne sont
-verifiees ensuite par `authorize` dans la transaction metier. Cette nouvelle
+Une session valide etablit l'identite. La permission est
+verifiee ensuite par `authorize` dans la transaction metier. Cette nouvelle
 verification evite de s'appuyer uniquement sur un controle fait plus tot.
 
 ## 4. Le service cree une transaction autorisee
@@ -76,7 +76,7 @@ async def _transaction(self, principal: Principal, permission: str) -> AsyncIter
 Le decorateur permet d'utiliser cette fonction avec `async with`. `begin()`
 delimite la transaction. La requete verrouille la ligne de l'acteur ; les
 changements de ses droits utilisant ce meme verrou sont ainsi serialises.
-`authorize` verifie la session, la MFA requise et la permission. `yield` rend
+`authorize` verifie la session et la permission. `yield` rend
 la main au corps de l'operation tout en gardant le contexte ouvert.
 
 Une sortie normale confirme la transaction. Une exception annule les ecritures.

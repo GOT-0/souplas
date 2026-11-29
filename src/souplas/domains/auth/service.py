@@ -3,6 +3,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from urllib.parse import quote
 
 import pyotp
 from sqlalchemy import case, or_, select, update
@@ -17,9 +18,8 @@ from souplas.domains.auth.errors import (
     BootstrapRefused,
     InvalidActionToken,
     MFAAlreadyConfigured,
-    MFARequired,
-    MFASetupRequired,
     RateLimited,
+    SuperAdminBootstrapRefused,
 )
 from souplas.domains.auth.security import (
     decrypt,
@@ -71,11 +71,7 @@ class AuthService:
 
     @staticmethod
     def _active(user: User) -> bool:
-        return (
-            user.status == UserStatus.ACTIVE
-            and user.deleted_at is None
-            and (user.email_verified_at is not None or user.admin_approved_at is not None)
-        )
+        return user.status == UserStatus.ACTIVE and user.deleted_at is None
 
     async def _consume_limit(self, key: str, limit: int, seconds: int) -> bool:
         now = self.clock()
@@ -107,18 +103,29 @@ class AuthService:
             raise AuthConfigurationError()
         return role
 
-    async def _issue_action(self, user: User, purpose: str) -> None:
+    async def _issue_action(self, user: User, purpose: str, return_to: str | None = None) -> None:
         now = self.clock()
         lifetime = timedelta(hours=24) if purpose == "verify_email" else timedelta(minutes=30)
         token = new_token()
+        action_id = uuid.uuid4()
+        page = "verification" if purpose == "verify_email" else "reinitialisation"
+        base = str(self.settings.auth_public_base_url).rstrip("/")
+        return_query = (
+            f"?next={quote(return_to, safe='')}"
+            if return_to and purpose == "verify_email"
+            else ""
+        )
         payload = json.dumps(
             {
                 "recipient": user.email,
                 "subject": "SouPlas - verification email"
                 if purpose == "verify_email"
                 else "SouPlas - reinitialisation du mot de passe",
-                "body": f"Votre jeton SouPlas pour {purpose} :\n{token}\n"
-                "Utilisez-le dans le formulaire correspondant de SouPlas. "
+                "body": f"Ouvrez ce lien SouPlas pour {purpose} :\n"
+                f"{base}/compte/{page}{return_query}#token={token}\n"
+                "Le jeton reste dans le fragment du lien et n'est pas transmis "
+                "au serveur lors de l'ouverture.\n"
+                f"Validite : {24 * 60 if purpose == 'verify_email' else 30} minutes. "
                 "Ne partagez pas ce jeton. Ignorez cet email si vous n'etes pas "
                 "a l'origine de la demande.",
             }
@@ -135,6 +142,7 @@ class AuthService:
         )
         self.session.add(
             AuthActionToken(
+                id=action_id,
                 user_id=user.id,
                 purpose=purpose,
                 token_hash=token_hash(token),
@@ -144,13 +152,17 @@ class AuthService:
         )
         self.session.add(
             AuthMail(
+                action_token_id=action_id,
+                next_attempt_at=now,
                 payload_ciphertext=ciphertext,
                 created_at=now,
                 expires_at=now + lifetime,
             )
         )
 
-    async def register(self, email: str, password: str, display_name: str) -> None:
+    async def register(
+        self, email: str, password: str, display_name: str, return_to: str | None = None
+    ) -> None:
         hashed = await hash_password(password)
         async with self.session.begin():
             # The unique CITEXT email also handles concurrent registrations. The
@@ -162,7 +174,7 @@ class AuthService:
                     id=user_id,
                     email=email,
                     password_hash=hashed,
-                    status=UserStatus.PENDING,
+                    status=UserStatus.ACTIVE,
                     auth_provider="local",
                 )
                 .on_conflict_do_nothing(index_elements=[User.email])
@@ -181,7 +193,7 @@ class AuthService:
                     UserRole(user_id=user.id, role_id=reader.id, assigned_by=user.id),
                 ]
             )
-            await self._issue_action(user, "verify_email")
+            await self._issue_action(user, "verify_email", return_to)
             self._event(user.id, "auth.registered")
 
     async def request_action(self, email: str, purpose: str) -> None:
@@ -261,65 +273,26 @@ class AuthService:
             )
             self._event(user.id, "auth.password_reset")
 
-    async def _needs_mfa(self, user_id: uuid.UUID, verified: bool) -> bool:
-        if verified:
-            return False
-        internal = await self.session.scalar(
-            select(UserRole.id)
-            .join(Role)
-            .where(
-                UserRole.user_id == user_id,
-                UserRole.revoked_at.is_(None),
-                Role.code.in_(("admin", "editor", "reporter")),
-            )
-            .limit(1)
-        )
-        mfa = await self.session.get(AuthMFA, user_id)
-        return internal is not None or (mfa is not None and mfa.confirmed_at is not None)
-
-    async def _check_mfa(self, user_id: uuid.UUID, code: str, mfa: AuthMFA) -> bool:
-        counter = totp_counter(
-            decrypt(self.settings, mfa.secret_ciphertext), code, self.clock(), mfa.last_counter
-        )
-        if counter is not None:
-            mfa.last_counter = counter
-            return True
-        recovery = await self.session.scalar(
-            select(MFARecoveryCode).where(
-                MFARecoveryCode.user_id == user_id,
-                MFARecoveryCode.token_hash == token_hash(code),
-                MFARecoveryCode.used_at.is_(None),
-            )
-        )
-        if recovery is not None:
-            recovery.used_at = self.clock()
-            self._event(user_id, "auth.mfa_recovery_used")
-            return True
-        return False
-
     async def _new_session(
         self,
         user_id: uuid.UUID,
-        verified: bool,
         family_id: uuid.UUID | None = None,
         refresh_deadline: datetime | None = None,
     ) -> TokenResponse:
         access, refresh = new_token(), new_token()
         now = self.clock()
-        restricted = await self._needs_mfa(user_id, verified)
-        access_minutes = 10 if restricted else self.settings.auth_access_minutes
         deadline = refresh_deadline or now + timedelta(days=self.settings.auth_refresh_days)
-        if restricted:
-            deadline = min(deadline, now + timedelta(minutes=10))
         self.session.add(
             AuthSession(
                 user_id=user_id,
                 family_id=family_id or uuid.uuid4(),
                 access_hash=token_hash(access),
                 refresh_hash=token_hash(refresh),
-                access_expires_at=min(now + timedelta(minutes=access_minutes), deadline),
+                access_expires_at=min(
+                    now + timedelta(minutes=self.settings.auth_access_minutes), deadline
+                ),
                 refresh_expires_at=deadline,
-                mfa_verified=verified,
+                mfa_verified=False,
                 created_at=now,
             )
         )
@@ -327,12 +300,14 @@ class AuthService:
             access_token=access,
             refresh_token=refresh,
             expires_in=int(
-                (min(now + timedelta(minutes=access_minutes), deadline) - now).total_seconds()
+                (
+                    min(now + timedelta(minutes=self.settings.auth_access_minutes), deadline) - now
+                ).total_seconds()
             ),
-            mfa_required=restricted,
+            mfa_required=False,
         )
 
-    async def login(self, email: str, password: str, code: str | None = None) -> TokenResponse:
+    async def login(self, email: str, password: str) -> TokenResponse:
         result = None
         failure: AuthError = AuthError()
         async with self.session.begin():
@@ -352,22 +327,9 @@ class AuthService:
                     and user.password_hash is not None
                     and self._active(user)
                 ):
-                    mfa = await self.session.get(AuthMFA, user.id)
-                    verified = False
-                    if mfa is not None and mfa.confirmed_at is not None:
-                        if code is None:
-                            failure = MFARequired()
-                        else:
-                            verified = await self._check_mfa(user.id, code, mfa)
-                        if not verified:
-                            self._event(user.id, "auth.login_failed")
-                        else:
-                            result = await self._new_session(user.id, True)
-                    else:
-                        result = await self._new_session(user.id, False)
-                    if result is not None:
-                        user.last_login_at = self.clock()
-                        self._event(user.id, "auth.login")
+                    result = await self._new_session(user.id)
+                    user.last_login_at = self.clock()
+                    self._event(user.id, "auth.login")
                 else:
                     self._event(user.id if user else None, "auth.login_failed")
         if result is None:
@@ -400,11 +362,10 @@ class AuthService:
                     and record.refresh_expires_at > self.clock()
                     and user is not None
                     and self._active(user)
-                    and not await self._needs_mfa(user.id, record.mfa_verified)
                 ):
                     record.revoked_at, record.revoked_reason = self.clock(), "rotated"
                     result = await self._new_session(
-                        user.id, record.mfa_verified, record.family_id, record.refresh_expires_at
+                        user.id, record.family_id, record.refresh_expires_at
                     )
                     self._event(user.id, "auth.session_refreshed")
         if result is None:
@@ -463,16 +424,13 @@ class AuthService:
 
     async def me(self, principal: Principal) -> MeResponse:
         async with self.session.begin():
-            user, record = await self._principal(principal)
+            user, _ = await self._principal(principal)
             await rbac.require_permission(
                 self.session, user.id, rbac.PermissionCode.PROFILE_READ_OWN
             )
             profile = await self.session.get(UserProfile, user.id)
             mfa = await self.session.get(AuthMFA, user.id)
-            restricted = await self._needs_mfa(user.id, record.mfa_verified)
-            permissions = (
-                [] if restricted else sorted(await rbac.get_permissions(self.session, user.id))
-            )
+            permissions = sorted(await rbac.get_permissions(self.session, user.id))
             return MeResponse(
                 id=user.id,
                 email=user.email,
@@ -481,7 +439,7 @@ class AuthService:
                 email_verified=user.email_verified_at is not None,
                 permissions=permissions,
                 mfa_enabled=mfa is not None and mfa.confirmed_at is not None,
-                mfa_required=restricted,
+                mfa_required=False,
             )
 
     async def start_mfa(self, principal: Principal, password: str) -> str:
@@ -548,9 +506,7 @@ class AuthService:
             return codes
 
     async def authorize(self, principal: Principal, permission: str) -> None:
-        user, record = await self._principal(principal)
-        if await self._needs_mfa(user.id, record.mfa_verified):
-            raise MFASetupRequired()
+        user, _ = await self._principal(principal)
         await rbac.require_permission(self.session, user.id, permission)
 
     async def roles(self, principal: Principal) -> list[Role]:
@@ -697,3 +653,48 @@ class AuthService:
             )
             self._event(user_id, "auth.admin_bootstrapped", {"source": "local_operator"})
             return user_id
+
+    async def bootstrap_super_admin(self, email: str, password: str) -> uuid.UUID:
+        async with self.session.begin():
+            user = await self.session.scalar(
+                select(User).where(User.email == email).with_for_update()
+            )
+            if (
+                user is None
+                or not self._active(user)
+                or user.auth_provider != "local"
+                or user.password_hash is None
+                or not await verify_password(password, user.password_hash)
+            ):
+                raise AuthError()
+            admin_grant = await self.session.scalar(
+                select(UserRole.id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(
+                    UserRole.user_id == user.id,
+                    UserRole.revoked_at.is_(None),
+                    Role.code == "admin",
+                )
+                .limit(1)
+            )
+            if admin_grant is None:
+                raise AuthError()
+            super_admin = await self.session.scalar(
+                select(Role).where(Role.code == "super_admin").with_for_update()
+            )
+            if super_admin is None:
+                raise AuthConfigurationError()
+            existing = await self.session.scalar(
+                select(UserRole.id)
+                .join(User, User.id == UserRole.user_id)
+                .where(UserRole.role_id == super_admin.id, UserRole.revoked_at.is_(None))
+                .where(User.status == UserStatus.ACTIVE, User.deleted_at.is_(None))
+                .limit(1)
+            )
+            if existing is not None:
+                raise SuperAdminBootstrapRefused()
+            self.session.add(
+                UserRole(user_id=user.id, role_id=super_admin.id, assigned_by=user.id)
+            )
+            self._event(user.id, "auth.super_admin_bootstrapped", {"source": "local_operator"})
+            return user.id

@@ -11,6 +11,8 @@ from souplas.domains.analytics.audit import AuditService
 from souplas.domains.analytics.service import AnalyticsService
 from souplas.domains.auth.errors import AuthError
 from souplas.domains.auth.service import AuthService, Principal
+from souplas.domains.community.guest import GuestCommunityService
+from souplas.domains.community.likes import PublicationLikeService
 from souplas.domains.community.public import PublicCommunityService
 from souplas.domains.community.service import CommunityService
 from souplas.domains.editorial.public import PublicPublicationService
@@ -87,11 +89,25 @@ def get_community_service(auth: AuthDomain) -> CommunityService:
 CommunityDomain = Annotated[CommunityService, Depends(get_community_service)]
 
 
+def get_guest_community_service(auth: AuthDomain) -> GuestCommunityService:
+    return GuestCommunityService(auth.session, auth)
+
+
+GuestCommunityDomain = Annotated[GuestCommunityService, Depends(get_guest_community_service)]
+
+
 def get_public_community_service(session: DatabaseSession) -> PublicCommunityService:
     return PublicCommunityService(session)
 
 
 PublicCommunityDomain = Annotated[PublicCommunityService, Depends(get_public_community_service)]
+
+
+def get_publication_like_service(auth: AuthDomain) -> PublicationLikeService:
+    return PublicationLikeService(auth.session, auth)
+
+
+PublicationLikesDomain = Annotated[PublicationLikeService, Depends(get_publication_like_service)]
 
 
 def get_newsletter_service(auth: AuthDomain) -> NewsletterService:

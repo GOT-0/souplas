@@ -11,7 +11,7 @@ from sqlalchemy import Connection, delete, func, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from conftest import AuthDatabase, ReportingActors
-from souplas.domains.auth.errors import AuthError, MFASetupRequired
+from souplas.domains.auth.errors import AuthError
 from souplas.domains.auth.security import utcnow
 from souplas.domains.editorial.errors import (
     EditorialError,
@@ -72,6 +72,8 @@ async def publication(
                 title="Acces a l'eau",
                 excerpt="Enquete dans la commune",
                 body="Article redige",
+                geographic_scope="national",
+                category="politique",
             ),
         )
 
@@ -490,7 +492,7 @@ async def test_reader_and_reporters_cannot_access_or_modify_editorial_material(
                     await operation(actor.principal, *args)
 
 
-async def test_live_mfa_session_account_and_role_revocations_are_enforced(
+async def test_live_session_account_and_role_revocations_are_enforced(
     auth_db: AuthDatabase,
     reporting_actors: ReportingActors,
 ) -> None:
@@ -504,21 +506,7 @@ async def test_live_mfa_session_account_and_role_revocations_are_enforced(
             .where(AuthSession.id == actor.principal.session_id)
             .values(mfa_verified=False)
         )
-        with pytest.raises(MFASetupRequired):
-            await service.get(actor.principal, article.id)
-        with pytest.raises(MFASetupRequired):
-            await service.update_translation(
-                actor.principal,
-                article.id,
-                "fr",
-                TranslationUpdate(
-                    expected_version=1,
-                    slug="x",
-                    title="X",
-                    excerpt="X",
-                    body="X",
-                ),
-            )
+        assert (await service.get(actor.principal, article.id)).id == article.id
         await auth_db.connection.execute(
             update(AuthSession)
             .where(AuthSession.id == actor.principal.session_id)

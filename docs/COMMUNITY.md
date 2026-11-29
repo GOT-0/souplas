@@ -3,21 +3,22 @@
 L'etape 7 du MVP ajoute `0008_community` et quatre tables :
 `community_comments`, `community_comment_events`, `community_reports` et
 `community_report_events`. Les routes se trouvent sous `/api/v1/community`.
-L'interface web affiche les commentaires approuves et permet leur moderation.
-L'ecriture des commentaires par les lecteurs reste a ajouter a l'interface ;
-le parcours API est accessible dans la documentation interactive `/docs`.
+L'interface web affiche les commentaires et reponses approuves, permet leur
+creation et leur signalement par les comptes autorises, et permet la moderation.
+`/compte/commentaires` affiche les etats des commentaires et signalements du
+compte, permet la modification et le retrait des commentaires. Les actions
+passent par les permissions et controles de version de l'API.
 
 ## Publication et discussion
 
-Un compte actif, avec email verifie ou activation administrateur, et la permission
-`comments.create` peut
+Un compte actif avec la permission `comments.create` peut
 commenter une traduction fr/ht/en actuellement en ligne. Le commentaire conserve
 la reference de la revision approuvee de l'article au moment de son envoi.
 Un brouillon ou une langue non publiee n'accepte aucun commentaire.
 
 Chaque commentaire commence en `pending`, meme s'il provient d'un administrateur.
 Un editeur ou administrateur different de son auteur peut l'approuver.
-La MFA reste obligatoire pour les comptes internes, comme pour les autres domaines.
+La moderation exige toujours une permission explicite et une session valide.
 
 | Action | Etats de depart | Etat obtenu |
 |---|---|---|
@@ -133,7 +134,15 @@ Remove-Item Env:SOUPLAS_TEST_DATABASE
 Invoke-RestMethod http://127.0.0.1:8000/api/v1/health/ready
 ```
 
-Les tests utilisent les migrations reelles dans des schemas transactionnels
-isoles, annules apres chaque test. Ils ne creent aucun compte ou commentaire
-persistant dans les tables de production locale et n'envoient aucun email reel.
-La prochaine etape est la newsletter.
+Les tests PostgreSQL utilisent les migrations reelles dans des schemas
+transactionnels isoles, annules apres chaque test. Ils ne creent aucun compte
+ou commentaire persistant dans les tables de production locale et n'envoient
+aucun email reel.
+
+Verification manuelle de l'interface : sur un article publie, se connecter
+avec un compte lecteur actif, publier un commentaire et verifier qu'il apparait
+en attente dans `/compte/commentaires`. Le faire approuver par un autre compte
+autorise a moderer, puis verifier sa presence publique. Repondre au commentaire,
+signaler un commentaire d'un autre auteur, modifier son propre texte puis le
+retirer. Chaque nouveau texte attend une nouvelle moderation ; un retrait ne
+reparait pas publiquement.

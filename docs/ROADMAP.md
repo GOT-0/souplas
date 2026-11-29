@@ -3,7 +3,7 @@
 | Etape | Domaine | Resultat attendu |
 |---|---|---|
 | 1 | Identites et RBAC | Comptes, profils, roles, permissions |
-| 2 | Authentification | Inscription, connexion, verification, MFA interne |
+| 2 | Authentification | Inscription, connexion, verification facultative, recuperation |
 | 3 | Reporters | Propositions, rapports, sources, affectations |
 | 4 | Publications | Langues, slugs et revisions |
 | 5 | Validation editoriale | Relecture independante, mise en ligne et retrait |
@@ -17,13 +17,13 @@
 - Infrastructure : connexion PostgreSQL, migration et endpoints de sante verifies.
 - Identites et RBAC : six tables, catalogue initial, controle des droits et
   attribution/revocation transactionnelles avec conservation de l'historique.
-- Authentification : inscription, verification email reportee, activation manuelle
+- Authentification : inscription active, verification email facultative et reinitialisation par SMTP, activation manuelle
   par administrateur (migration `0011_manual_account_activation`), connexion, sessions
-  renouvelables et revocables, reinitialisation du mot de passe, MFA interne,
+  renouvelables et revocables, reinitialisation du mot de passe,
   provisionnement local du premier administrateur et routes protegees par RBAC.
   L'envoi des emails necessite la configuration SMTP de l'operateur.
 - Reporters et rapports : propositions, decisions et affectations historisees,
-  rapports avec sources, versions conservees, examen des rapports, RBAC et MFA.
+  rapports avec sources, versions conservees, examen des rapports et RBAC.
   Migration `0004_reporters_reports` appliquee.
 - Publications multilingues et revisions : brouillons issus de rapports acceptes,
   variantes fr/ht/en, slugs uniques par langue, instantanes complets, restauration
@@ -45,16 +45,33 @@ Les neuf etapes du socle API sont implementees.
 Le premier lot de l'interface web publique est en place : accueil et lecture
 d'articles publies dans les trois langues, medias, commentaires approuves et
 gestion des pages introuvables. Les interfaces de compte et de redaction sont
-egalement en place : inscription avec attente d'activation, connexion, MFA,
+egalement en place : inscription active et connexion par email et mot de passe,
 propositions, rapports, publications, medias, gestion des comptes et roles,
-moderation, indicateurs et audit. Les parcours email restent reportes.
+moderation, indicateurs et audit. Les parcours email disposent d'un worker commun,
+de reprises limitees et d'une capture locale Mailpit (migration `0012_auth_mail_delivery`).
 Ces interfaces utilisent l'API et son RBAC.
+Le lecteur peut maintenant repondre aux commentaires approuves, les signaler et
+suivre, modifier ou retirer ses propres commentaires dans `/compte/commentaires`.
+L'administration peut filtrer les abonnements newsletter et consulter leur
+historique dans `/redaction/administration/abonnements`.
+L'équipe peut préparer, réviser, mettre en file et annuler les campagnes dans
+`/redaction/newsletter`, avec sélection des articles publiés et validation
+indépendante imposée par l'API.
+La publicité dispose maintenant d'une interface de préparation, de validation
+indépendante et d'historique dans `/redaction/publicite`. Les annonces actives
+apparaissent sur les pages publiques selon leur calendrier. Les vues d'articles,
+impressions et clics sont consultables dans
+`/redaction/administration/statistiques`.
 
-Restent a construire dans l'interface : participation des lecteurs,
-abonnement newsletter, vues avancees des revisions et de l'audit, publicite et
-statistiques, recherche, SEO avance et mise en production.
+L'interface de publication permet maintenant de consulter les instantanes et le
+journal editorial, de comparer une revision au contenu courant et de restaurer
+une ancienne version lorsque les droits et le statut le permettent. Le journal
+d'audit dispose de filtres par domaine, entite, acteur et periode (31 jours
+maximum), avec pagination. Restent a construire : recherche, SEO avance et
+preparation a la mise en production.
 
 Plan des pages publiques : [PAGES_PUBLIQUES.md](PAGES_PUBLIQUES.md).
+Emails et verification locale : [EMAILS_TRANSACTIONNELS.md](EMAILS_TRANSACTIONNELS.md).
 Comptes et redaction : [INTERFACES_PRIVEES.md](INTERFACES_PRIVEES.md).
 
 Details et commandes de verification : [RBAC.md](RBAC.md).
@@ -67,3 +84,4 @@ Newsletter et envoi SMTP : [NEWSLETTER.md](NEWSLETTER.md).
 
 
 Publicite, compteurs et audit : [OPERATIONS.md](OPERATIONS.md).
+Historique editorial et filtres d'audit : [HISTORIQUE_EDITORIAL_AUDIT.md](HISTORIQUE_EDITORIAL_AUDIT.md).

@@ -1,8 +1,14 @@
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Header, Request
 
-from souplas.api.dependencies import CommunityDomain, CurrentPrincipal, PublicCommunityDomain
+from souplas.api.dependencies import (
+    CommunityDomain,
+    CurrentPrincipal,
+    GuestCommunityDomain,
+    PublicationLikesDomain,
+    PublicCommunityDomain,
+)
 from souplas.api.routes.editorial import Limit, Offset
 from souplas.schemas.community import (
     CommentCreate,
@@ -12,7 +18,10 @@ from souplas.schemas.community import (
     CommentStatus,
     CommentUpdate,
     CommunityEventResponse,
+    GuestCommentCreate,
     Language,
+    PublicationLikeCount,
+    PublicationLikeState,
     PublicComment,
     ReportCreate,
     ReportResolve,
@@ -21,6 +30,123 @@ from souplas.schemas.community import (
 )
 
 router = APIRouter()
+
+
+@router.post(
+    "/guest/publications/{publication_id}/comments", response_model=CommentResponse, status_code=201
+)
+async def guest_create_comment(
+    publication_id: uuid.UUID,
+    body: GuestCommentCreate,
+    service: GuestCommunityDomain,
+    request: Request,
+    x_guest_token: str = Header(),
+) -> CommentResponse:
+    return await service.create(
+        publication_id, body, x_guest_token, request.client.host if request.client else "unknown"
+    )
+
+
+@router.post("/guest/comments/{comment_id}/reports", response_model=ReportResponse, status_code=201)
+async def guest_report_comment(
+    comment_id: uuid.UUID,
+    body: ReportCreate,
+    service: GuestCommunityDomain,
+    request: Request,
+    x_guest_token: str = Header(),
+) -> ReportResponse:
+    return await service.report(
+        comment_id, body, x_guest_token, request.client.host if request.client else "unknown"
+    )
+
+
+@router.get("/guest/publications/{publication_id}/likes/me", response_model=PublicationLikeState)
+async def guest_like_state(
+    publication_id: uuid.UUID,
+    service: GuestCommunityDomain,
+    x_guest_token: str = Header(),
+    language: Language = "fr",
+) -> PublicationLikeState:
+    return PublicationLikeState(liked=await service.liked(publication_id, language, x_guest_token))
+
+
+@router.put("/guest/publications/{publication_id}/likes/me", response_model=PublicationLikeState)
+async def guest_like(
+    publication_id: uuid.UUID,
+    service: GuestCommunityDomain,
+    request: Request,
+    x_guest_token: str = Header(),
+    language: Language = "fr",
+) -> PublicationLikeState:
+    return PublicationLikeState(
+        liked=await service.set_like(
+            publication_id,
+            language,
+            x_guest_token,
+            request.client.host if request.client else "unknown",
+            True,
+        )
+    )
+
+
+@router.delete("/guest/publications/{publication_id}/likes/me", response_model=PublicationLikeState)
+async def guest_unlike(
+    publication_id: uuid.UUID,
+    service: GuestCommunityDomain,
+    request: Request,
+    x_guest_token: str = Header(),
+    language: Language = "fr",
+) -> PublicationLikeState:
+    return PublicationLikeState(
+        liked=await service.set_like(
+            publication_id,
+            language,
+            x_guest_token,
+            request.client.host if request.client else "unknown",
+            False,
+        )
+    )
+
+
+@router.get("/publications/{publication_id}/likes", response_model=PublicationLikeCount)
+async def publication_likes(
+    publication_id: uuid.UUID, service: PublicationLikesDomain, language: Language = "fr"
+) -> PublicationLikeCount:
+    return PublicationLikeCount(count=await service.count(publication_id, language))
+
+
+@router.get("/publications/{publication_id}/likes/me", response_model=PublicationLikeState)
+async def own_publication_like(
+    publication_id: uuid.UUID,
+    service: PublicationLikesDomain,
+    principal: CurrentPrincipal,
+    language: Language = "fr",
+) -> PublicationLikeState:
+    return PublicationLikeState(liked=await service.own(principal, publication_id, language))
+
+
+@router.put("/publications/{publication_id}/likes/me", response_model=PublicationLikeState)
+async def like_publication(
+    publication_id: uuid.UUID,
+    service: PublicationLikesDomain,
+    principal: CurrentPrincipal,
+    language: Language = "fr",
+) -> PublicationLikeState:
+    return PublicationLikeState(
+        liked=await service.set_like(principal, publication_id, language, True)
+    )
+
+
+@router.delete("/publications/{publication_id}/likes/me", response_model=PublicationLikeState)
+async def unlike_publication(
+    publication_id: uuid.UUID,
+    service: PublicationLikesDomain,
+    principal: CurrentPrincipal,
+    language: Language = "fr",
+) -> PublicationLikeState:
+    return PublicationLikeState(
+        liked=await service.set_like(principal, publication_id, language, False)
+    )
 
 
 @router.get("/publications/{publication_id}/comments", response_model=list[PublicComment])

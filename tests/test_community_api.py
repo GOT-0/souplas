@@ -50,29 +50,23 @@ async def test_http_comment_review_reply_report_resolution_and_private_history(
     response = await client.post(
         path, headers=actors.reader.headers, json={"language": "fr", "body": "Mon avis"}
     )
-    assert response.status_code == 201 and response.json()["status"] == "pending"
+    assert response.status_code == 201 and response.json()["status"] == "approved"
     item = response.json()
     identifier = item["id"]
     own = await client.get(BASE + "/comments/me", headers=actors.reader.headers)
     assert own.status_code == 200 and own.json()[0]["id"] == identifier
-    assert (await client.get(BASE + f"/comments/{identifier}")).status_code == 404
+    assert (await client.get(BASE + f"/comments/{identifier}")).status_code == 200
     assert (
         await client.get(BASE + f"/comments/me/{identifier}", headers=actors.other.headers)
     ).status_code == 404
     queue = BASE + "/moderation/comments"
     assert (await client.get(queue, headers=actors.reader.headers)).status_code == 403
-    pending = await client.get(
+    published = await client.get(
         queue,
         headers=actors.editor.headers,
-        params={"publication_id": str(article.id), "language": "fr"},
+        params={"status": "approved", "publication_id": str(article.id), "language": "fr"},
     )
-    assert [row["id"] for row in pending.json()] == [identifier]
-    approved = await client.post(
-        queue + f"/{identifier}",
-        headers=actors.editor.headers,
-        json={"expected_version": 1, "decision": "approve"},
-    )
-    assert approved.status_code == 200 and approved.json()["version"] == 2
+    assert [row["id"] for row in published.json()] == [identifier]
     public = await client.get(BASE + f"/comments/{identifier}")
     assert public.status_code == 200 and public.headers["cache-control"] == "no-store"
     assert not {"author_id", "source_revision", "moderated_by", "status"} & public.json().keys()
@@ -80,22 +74,15 @@ async def test_http_comment_review_reply_report_resolution_and_private_history(
     reply = await client.post(
         path,
         headers=actors.other.headers,
-        json={"language": "fr", "body": "Reponse", "parent_id": identifier, "parent_version": 2},
+        json={"language": "fr", "body": "Reponse", "parent_id": identifier, "parent_version": 1},
     )
     assert reply.status_code == 201
     child = reply.json()["id"]
-    assert (
-        await client.post(
-            queue + f"/{child}",
-            headers=actors.editor.headers,
-            json={"expected_version": 1, "decision": "approve"},
-        )
-    ).status_code == 200
     assert (await client.get(path, params={"parent_id": identifier})).json()[0]["id"] == child
     report = await client.post(
         BASE + f"/comments/{identifier}/reports",
         headers=actors.reporter.headers,
-        json={"expected_version": 2, "category": "abuse", "reason": "Motif"},
+        json={"expected_version": 1, "category": "abuse", "reason": "Motif"},
     )
     assert report.status_code == 201
     report_id = report.json()["id"]
@@ -115,7 +102,7 @@ async def test_http_comment_review_reply_report_resolution_and_private_history(
             "decision": "resolve",
             "reason": "Masque",
             "hide_comment": True,
-            "comment_expected_version": 2,
+            "comment_expected_version": 1,
         },
     )
     assert resolved.status_code == 200 and resolved.json()["status"] == "resolved"
@@ -133,18 +120,18 @@ async def test_http_comment_review_reply_report_resolution_and_private_history(
     changed = await client.put(
         BASE + f"/comments/{identifier}",
         headers=actors.reader.headers,
-        json={"expected_version": 3, "body": "Corrige"},
+        json={"expected_version": 2, "body": "Corrige"},
     )
-    assert changed.status_code == 200 and changed.json()["status"] == "pending"
+    assert changed.status_code == 200 and changed.json()["status"] == "approved"
     deleted = await client.request(
         "DELETE",
         BASE + f"/comments/{identifier}",
         headers=actors.reader.headers,
-        json={"expected_version": 4},
+        json={"expected_version": 3},
     )
     assert deleted.status_code == 200 and deleted.json()["status"] == "deleted"
     events = await client.get(queue + f"/{identifier}/events", headers=actors.editor.headers)
-    assert len(events.json()) == 5
+    assert len(events.json()) == 4
 
 
 async def test_http_stale_versions_duplicate_reports_and_rate_limit(
@@ -166,35 +153,21 @@ async def test_http_stale_versions_duplicate_reports_and_rate_limit(
     )
     assert limited.status_code == 429 and limited.headers["retry-after"] == "300"
     identifier = item["id"]
-    assert (
-        await client.post(
-            BASE + f"/moderation/comments/{identifier}",
-            headers=actors.editor.headers,
-            json={"expected_version": 1, "decision": "approve"},
-        )
-    ).status_code == 200
     stale = await client.put(
         BASE + f"/comments/{identifier}",
         headers=actors.reader.headers,
-        json={"expected_version": 1, "body": "Obsolete"},
+        json={"expected_version": 2, "body": "Obsolete"},
     )
     assert stale.status_code == 409
     # Failed writes roll their throttle increment back.
     changed = await client.put(
         BASE + f"/comments/{identifier}",
         headers=actors.reader.headers,
-        json={"expected_version": 2, "body": "Nouveau"},
+        json={"expected_version": 1, "body": "Nouveau"},
     )
     assert changed.status_code == 200
-    assert (
-        await client.post(
-            BASE + f"/moderation/comments/{identifier}",
-            headers=actors.editor.headers,
-            json={"expected_version": 3, "decision": "approve"},
-        )
-    ).status_code == 200
     report_path = BASE + f"/comments/{identifier}/reports"
-    data = {"expected_version": 4, "category": "spam", "reason": "Motif"}
+    data = {"expected_version": 2, "category": "spam", "reason": "Motif"}
     assert (
         await client.post(report_path, headers=actors.other.headers, json=data)
     ).status_code == 201
@@ -270,3 +243,29 @@ async def test_http_public_pagination_and_language_validation(
 ) -> None:
     response = await client.get(BASE + f"/publications/{uuid.uuid4()}/comments?{query}")
     assert response.status_code == 422
+
+
+async def test_publication_like_is_unique_reversible_and_requires_a_account(
+    client: AsyncClient,
+    reporting_actors: ReportingActors,
+    article: PublicationResponse,
+) -> None:
+    path = BASE + f"/publications/{article.id}/likes"
+    own = path + "/me?language=fr"
+    assert (await client.get(path, params={"language": "fr"})).json() == {"count": 0}
+    assert (await client.put(own)).status_code == 401
+    assert (await client.get(own)).status_code == 401
+    headers = reporting_actors.reader.headers
+    assert (await client.get(own, headers=headers)).json() == {"liked": False}
+    assert (await client.put(own, headers=headers)).json() == {"liked": True}
+    assert (await client.put(own, headers=headers)).json() == {"liked": True}
+    assert (await client.get(path)).json() == {"count": 1}
+    assert (await client.get(own, headers=headers)).json() == {"liked": True}
+    assert (await client.delete(own, headers=headers)).json() == {"liked": False}
+    assert (await client.delete(own, headers=headers)).json() == {"liked": False}
+    assert (await client.get(path)).json() == {"count": 0}
+    assert (await client.put(own, headers=headers)).json() == {"liked": True}
+    assert (await client.get(path)).json() == {"count": 1}
+    missing = BASE + f"/publications/{uuid.uuid4()}/likes"
+    assert (await client.get(missing)).status_code == 404
+    assert (await client.put(missing + "/me", headers=headers)).status_code == 404

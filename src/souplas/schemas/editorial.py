@@ -2,11 +2,63 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from souplas.schemas.media import AttachedMedia, PublicMedia
 
 Language = Literal["fr", "ht", "en"]
+GeographicScope = Literal["regional", "national", "international"]
+EditorialCategory = Literal[
+    "vie-locale",
+    "economie",
+    "societe",
+    "culture",
+    "sport",
+    "institutions",
+    "politique",
+    "editorial",
+    "geopolitique",
+    "technologie-numerique",
+    "justice-securite",
+    "sciences-recherche",
+    "education",
+    "sante",
+    "environnement",
+    "faits-marquants",
+]
+EditorialTopic = Literal[
+    "editorial",
+    "economie",
+    "sport",
+    "societe",
+    "culture",
+    "politique",
+    "geopolitique",
+    "education",
+    "sante",
+    "environnement",
+    "technologie-numerique",
+    "justice-securite",
+    "sciences-recherche",
+    "faits-marquants",
+    "initiatives-citoyennes",
+]
+EditorialRubric = Literal[
+    "editorial",
+    "economie",
+    "sport",
+    "societe",
+    "culture",
+    "politique",
+    "geopolitique",
+    "education",
+    "sante",
+    "environnement",
+    "technologie-numerique",
+    "justice-securite",
+    "sciences-recherche",
+    "faits-marquants",
+]
 PublicationStatus = Literal[
     "draft", "submitted", "changes_requested", "approved", "published", "withdrawn"
 ]
@@ -33,13 +85,59 @@ class TranslationContent(EditorialInput):
     body: Body
 
 
-class PublicationCreate(TranslationContent):
+class TaxonomyInput(EditorialInput):
+    geographic_scope: GeographicScope | None = None
+    category: EditorialCategory | None = None
+    topics: list[EditorialTopic] = Field(default_factory=list, max_length=15)
+    country_code: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    department_code: str | None = Field(
+        default=None, pattern=r"^HT-(AR|CE|GA|NI|ND|NE|NO|OU|SD|SE)$"
+    )
+    locality: str | None = Field(default=None, max_length=120)
+
+    @model_validator(mode="after")
+    def validate_taxonomy(self) -> "TaxonomyInput":
+        if (self.geographic_scope is None) != (self.category is None):
+            raise ValueError("Périmètre et catégorie doivent être renseignés ensemble")
+        if self.geographic_scope == "regional" and (
+            self.department_code is None or self.country_code not in (None, "HT")
+        ):
+            raise ValueError("Un département haïtien est requis pour un article régional")
+        if self.geographic_scope == "national" and (
+            self.department_code is not None
+            or self.locality is not None
+            or self.country_code not in (None, "HT")
+        ):
+            raise ValueError("Un article national est associé à Haïti sans subdivision")
+        if self.geographic_scope == "international" and (
+            self.country_code in (None, "HT") or self.department_code is not None
+        ):
+            raise ValueError("Un pays autre qu'Haïti est requis pour un article international")
+        if self.geographic_scope is None and any(
+            (self.country_code, self.department_code, self.locality)
+        ):
+            raise ValueError("La localisation exige un périmètre géographique")
+        if self.category in {"vie-locale", "institutions"}:
+            raise ValueError("Cette ancienne catégorie doit être remplacée")
+        if len(self.topics) != len(set(self.topics)):
+            raise ValueError("Les sujets doivent être uniques")
+        if self.geographic_scope is None and self.topics:
+            raise ValueError("Un périmètre est nécessaire pour associer des sujets")
+        return self
+
+
+class PublicationCreate(TranslationContent, TaxonomyInput):
     source_report_id: uuid.UUID
     language: Language
 
 
 class VersionInput(EditorialInput):
     expected_version: int = Field(ge=1)
+
+
+class TaxonomyUpdate(TaxonomyInput, VersionInput):
+    geographic_scope: GeographicScope
+    category: EditorialCategory
 
 
 class TranslationCreate(TranslationContent, VersionInput):
@@ -88,6 +186,14 @@ class PublicationSummary(EditorialResponse):
     source_report_version: int
     created_by: uuid.UUID
     original_language: Language
+    geographic_scope: GeographicScope | None = None
+    category: EditorialCategory | None = None
+    topics: list[EditorialTopic] = Field(default_factory=list)
+    country_code: str | None = None
+    department_code: str | None = None
+    locality: str | None = None
+    legacy_category: str | None = None
+    geography_needs_review: bool = False
     status: PublicationStatus
     version: int
     created_at: datetime
@@ -125,9 +231,29 @@ class PublicPublicationSummary(BaseModel):
     slug: str
     title: str
     excerpt: str
+    geographic_scope: GeographicScope | None = None
+    category: EditorialCategory | None = None
+    topics: list[EditorialTopic] = Field(default_factory=list)
+    country_code: str | None = None
+    department_code: str | None = None
+    locality: str | None = None
+    continent: str | None = None
     published_at: datetime
+
+
+class PublicPublicationCard(PublicPublicationSummary):
+    author_display_name: str | None = None
+    cover_media: PublicMedia | None = None
+
+
+class PublicPublicationPage(BaseModel):
+    items: list[PublicPublicationCard]
+    total: int
+    limit: int
+    offset: int
 
 
 class PublicPublicationResponse(PublicPublicationSummary):
     body: str
     media: list[PublicMedia] = Field(default_factory=list)
+    available_languages: dict[str, str] = Field(default_factory=dict)

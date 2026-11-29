@@ -16,6 +16,7 @@ class PermissionCode(StrEnum):
     ROLES_ASSIGN = "roles.assign"
     ROLES_REVOKE = "roles.revoke"
     PERMISSIONS_READ = "permissions.read"
+    SUPER_ADMIN_MANAGE = "super_admin.manage"
     REPORTING_PROPOSE = "reporting.propose"
     REPORTING_READ_OWN = "reporting.read_own"
     REPORTING_WRITE_OWN = "reporting.write_own"
@@ -41,6 +42,7 @@ class PermissionCode(StrEnum):
     COMMENTS_REPORT = "comments.report"
     COMMENTS_READ_ALL = "comments.read_all"
     COMMENTS_MODERATE = "comments.moderate"
+    PUBLICATIONS_LIKE = "publications.like"
     NEWSLETTER_READ = "newsletter.read"
     NEWSLETTER_WRITE = "newsletter.write"
     NEWSLETTER_SEND = "newsletter.send"
@@ -108,7 +110,10 @@ async def _lock_target(
             .with_for_update()
         )
     )
-    role = await session.scalar(select(Role).where(Role.code == role_code))
+    role_query = select(Role).where(Role.code == role_code)
+    if role_code == "super_admin":
+        role_query = role_query.with_for_update()
+    role = await session.scalar(role_query)
     if user_id not in user_ids or role is None:
         raise IdentityNotFound()
     return role
@@ -122,6 +127,8 @@ async def assign_role(
         await require_permission(session, actor_id, PermissionCode.ROLES_ASSIGN)
         role = await _lock_target(session, actor_id, user_id, role_code)
         await require_permission(session, actor_id, PermissionCode.ROLES_ASSIGN)
+        if role_code == "super_admin":
+            await require_permission(session, actor_id, PermissionCode.SUPER_ADMIN_MANAGE)
         existing = await session.scalar(
             select(UserRole).where(
                 UserRole.user_id == user_id,
@@ -145,6 +152,8 @@ async def revoke_role(
         await require_permission(session, actor_id, PermissionCode.ROLES_REVOKE)
         role = await _lock_target(session, actor_id, user_id, role_code)
         await require_permission(session, actor_id, PermissionCode.ROLES_REVOKE)
+        if role_code == "super_admin":
+            await require_permission(session, actor_id, PermissionCode.SUPER_ADMIN_MANAGE)
         assignment = await session.scalar(
             select(UserRole).where(
                 UserRole.user_id == user_id,
@@ -154,6 +163,21 @@ async def revoke_role(
         )
         if assignment is None:
             raise RoleAssignmentNotFound()
+        if role_code == "super_admin":
+            another_active_holder = await session.scalar(
+                select(UserRole.id)
+                .join(User, User.id == UserRole.user_id)
+                .where(
+                    UserRole.role_id == role.id,
+                    UserRole.id != assignment.id,
+                    UserRole.revoked_at.is_(None),
+                    User.status == UserStatus.ACTIVE,
+                    User.deleted_at.is_(None),
+                )
+                .limit(1)
+            )
+            if another_active_holder is None:
+                raise PermissionDenied("last_super_admin")
         assignment.revoked_at = await session.scalar(select(func.now()))
         assignment.revoked_by = actor_id
         await session.flush()

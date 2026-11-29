@@ -19,7 +19,7 @@ par l'equipe ; aucun service de traduction automatique n'est appele.
 | `publications.publish` | Non | Non | Oui |
 | `publications.withdraw` | Non | Non | Oui |
 
-Les routes `/api/v1/editorial` exigent une session valide et la MFA des roles internes.
+Les routes `/api/v1/editorial` exigent une session valide et les permissions correspondantes.
 Les comptes suspendus, sessions expirees/revoquees et roles revoques sont refuses.
 Les privileges sont relus en base a chaque operation.
 
@@ -36,6 +36,31 @@ sont egalement conserves. Le MVP autorise une publication par rapport.
 Le texte de la publication est fourni explicitement par l'editeur. Les notes et
 sources du rapport ne sont pas copiees dans les publications ni leurs revisions.
 Le rapport initial et ses versions restent intacts.
+
+## Classement pour les pages publiques
+
+Une publication porte un périmètre géographique (`regional` ou `national`), une
+catégorie principale et zéro à cinq sujets associés. Les identifiants restent
+stables quelle que soit la langue ; les libellés sont traduits dans le site.
+Catégories régionales : `vie-locale`, `economie`, `societe`, `culture`, `sport`,
+`institutions`. Catégories nationales : `politique`, `economie`, `societe`.
+Sujets : `environnement`, `sante`, `education`, `initiatives-citoyennes` et
+`faits-marquants`. Ce dernier est réservé au périmètre national et représente
+une sélection éditoriale, pas une catégorie permanente.
+
+Le formulaire de création demande le classement ; `PUT /publications/{id}/taxonomy`
+permet de le modifier sur un brouillon ou un article en corrections, avec
+`expected_version` et la permission `publications.write`. La modification
+produit une révision et une trace d'audit. La restauration d'une révision
+restaure également son classement. La liste publique filtre toujours
+l'instantané de la version publiée : une modification de brouillon ne change
+pas les rubriques visibles avant validation et nouvelle publication.
+
+La migration `0013_publication_taxonomy` laisse les anciennes publications
+sans classement afin de ne pas leur attribuer arbitrairement une catégorie.
+Elles restent accessibles sur l'accueil et à leur URL actuelle. Pour les
+classer, rouvrir l'article selon le parcours éditorial existant, renseigner le
+classement, puis le soumettre, l'approuver et le publier à nouveau.
 
 ## Contenus et versions
 
@@ -76,6 +101,7 @@ Utiliser `Authorization: Bearer <jeton de session>`.
 |---|---|---|
 | GET / POST | `/publications` | Lister / creer |
 | GET | `/publications/{id}` | Consulter toutes les traductions courantes |
+| PUT | `/publications/{id}/taxonomy` | Classer un brouillon et créer une révision |
 | POST | `/publications/{id}/translations` | Ajouter une langue |
 | GET / PUT | `/publications/{id}/translations/{language}` | Consulter / modifier une langue |
 | GET | `/publications/{id}/revisions` | Liste des instantanes |
@@ -178,7 +204,9 @@ Chaque transition incremente la version, conserve un instantane et journalise
 la decision dans la meme transaction. Une version depassee renvoie `409`.
 Le redacteur, le soumetteur et toute personne ayant contribue au texte dans
 l'historique ne peuvent pas relire ce meme article, meme avec le role administrateur.
-Prevoir un autre editeur ou administrateur pour la relecture.
+Le role `super_admin` peut relire sa propre contribution ; cette exception est inscrite dans
+l'evenement d'audit et conserve la revision editoriale. Les autres roles doivent prevoir
+un autre editeur ou administrateur pour la relecture.
 
 Seuls `draft` et `changes_requested` acceptent les modifications ou restaurations.
 Une modification apres une demande de corrections repasse en `draft` et exige

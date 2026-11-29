@@ -42,8 +42,8 @@ explique le transport SMTP et la file d'emails. Les tables sont dans
 [models/auth.py](../../src/souplas/models/auth.py), la migration dans 0003,
 et les exemples dans `tests/test_auth*.py`. Consultez [AUTHENTICATION.md](../AUTHENTICATION.md).
 
-Retenez la distinction entre identite reconnue, permission accordee et MFA
-requise pour les comptes internes. Le renouvellement remplace les jetons ;
+Retenez la distinction entre identite reconnue et permission accordee.
+Le renouvellement remplace les jetons ;
 la reutilisation d'un ancien jeton de renouvellement est traitee comme un rejeu.
 Les emails utilisent une file chiffree ; les routes d'authentification peuvent
 declencher leur traitement en tache de fond si SMTP est configure.

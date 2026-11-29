@@ -30,9 +30,13 @@ router = APIRouter(dependencies=[Depends(rate_limit_request)])
 async def register(
     body: RegisterInput, background: BackgroundTasks, service: AuthDomain
 ) -> MessageResponse:
-    await service.register(str(body.email), body.password.get_secret_value(), body.display_name)
+    await service.register(
+        str(body.email), body.password.get_secret_value(), body.display_name, body.return_to
+    )
     background.add_task(send_pending_mail)
-    return MessageResponse()
+    return MessageResponse(
+        email_configured=bool(service.settings.smtp_host and service.settings.smtp_from)
+    )
 
 
 @router.post("/verify-email", status_code=204)
@@ -47,7 +51,9 @@ async def resend_verification(
 ) -> MessageResponse:
     await service.request_action(str(body.email), "verify_email")
     background.add_task(send_pending_mail)
-    return MessageResponse()
+    return MessageResponse(
+        email_configured=bool(service.settings.smtp_host and service.settings.smtp_from)
+    )
 
 
 @router.post("/forgot-password", response_model=MessageResponse, status_code=202)
@@ -56,7 +62,9 @@ async def forgot_password(
 ) -> MessageResponse:
     await service.request_action(str(body.email), "reset_password")
     background.add_task(send_pending_mail)
-    return MessageResponse()
+    return MessageResponse(
+        email_configured=bool(service.settings.smtp_host and service.settings.smtp_from)
+    )
 
 
 @router.post("/reset-password", status_code=204)
@@ -67,11 +75,7 @@ async def reset_password(body: ResetPasswordInput, service: AuthDomain) -> Respo
 
 @router.post("/login", response_model=TokenResponse)
 async def login(body: LoginInput, service: AuthDomain) -> TokenResponse:
-    return await service.login(
-        str(body.email),
-        body.password.get_secret_value(),
-        body.mfa_code.get_secret_value() if body.mfa_code else None,
-    )
+    return await service.login(str(body.email), body.password.get_secret_value())
 
 
 @router.post("/refresh", response_model=TokenResponse)

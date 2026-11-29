@@ -10,7 +10,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from conftest import AuthDatabase, ReportingActor, ReportingActors
-from souplas.domains.auth.errors import AuthError, MFASetupRequired, RateLimited
+from souplas.domains.auth.errors import AuthError, RateLimited
 from souplas.domains.auth.security import utcnow
 from souplas.domains.community.errors import (
     CommunityError,
@@ -78,31 +78,28 @@ async def visible(
     article: PublicationResponse,
     author: ReportingActor | None = None,
 ) -> CommentResponse:
-    item = await comment(db, article, author or actors.reader)
-    moderator = actors.admin if author == actors.editor else actors.editor
-    return await moderate(db, moderator, item)
+    return await comment(db, article, author or actors.reader)
 
 
-async def test_premoderation_public_privacy_and_name_snapshot(
+async def test_immediate_public_visibility_privacy_and_name_snapshot(
     auth_db: AuthDatabase,
     reporting_actors: ReportingActors,
     article: PublicationResponse,
 ) -> None:
     actors = reporting_actors
     item = await comment(auth_db, article, actors.reader)
-    assert item.status == "pending" and item.version == 1
+    assert item.status == "approved" and item.version == 1
     assert item.source_revision == article.published_version
     async with auth_db.factory() as session:
         service = PublicCommunityService(session)
-        assert await service.list_comments(article.id, "fr", None, 20, 0) == []
-        with pytest.raises(CommunityNotFound):
-            await service.get(item.id)
+        assert [row.id for row in await service.list_comments(article.id, "fr", None, 20, 0)] == [
+            item.id
+        ]
     await auth_db.connection.execute(
         update(UserProfile)
         .where(UserProfile.user_id == actors.reader.principal.user_id)
         .values(display_name="Nouveau nom")
     )
-    approved = await moderate(auth_db, actors.editor, item)
     async with auth_db.factory() as session:
         public = await PublicCommunityService(session).get(item.id)
         assert public.author_display_name == "Reporting test"
@@ -122,8 +119,8 @@ async def test_premoderation_public_privacy_and_name_snapshot(
         assert len(await service.own_comments(actors.other.principal, None, 20, 0)) == 0
         assert len(await service.own_comments(actors.reader.principal, "approved", 20, 0)) == 1
         history = await service.comment_events(actors.editor.principal, item.id, 20, 0)
-        assert [event.action for event in history] == ["comment.created", "comment.approved"]
-        assert history[-1].details["snapshot"]["version"] == approved.version
+        assert [event.action for event in history] == ["comment.created"]
+        assert history[-1].details["snapshot"]["version"] == item.version
 
 
 async def test_draft_missing_article_and_unpublished_language_cannot_be_commented(
@@ -144,8 +141,8 @@ async def test_draft_missing_article_and_unpublished_language_cannot_be_commente
     assert await auth_db.connection.scalar(select(func.count()).select_from(Comment)) == 0
 
 
-@pytest.mark.parametrize("initial", ["approved", "rejected", "hidden"])
-async def test_edits_require_new_review_and_preserve_every_body(
+@pytest.mark.parametrize("initial", ["approved", "hidden"])
+async def test_edits_publish_immediately_and_preserve_every_body(
     auth_db: AuthDatabase,
     reporting_actors: ReportingActors,
     article: PublicationResponse,
@@ -153,12 +150,8 @@ async def test_edits_require_new_review_and_preserve_every_body(
 ) -> None:
     actors = reporting_actors
     item = await comment(auth_db, article, actors.reader)
-    if initial == "rejected":
-        item = await moderate(auth_db, actors.editor, item, "reject", "Hors sujet")
-    else:
-        item = await moderate(auth_db, actors.editor, item)
-        if initial == "hidden":
-            item = await moderate(auth_db, actors.editor, item, "hide", "Motif")
+    if initial == "hidden":
+        item = await moderate(auth_db, actors.editor, item, "hide", "Motif")
     async with auth_db.service() as auth:
         service = CommunityService(auth)
         with pytest.raises(CommunityNotFound):
@@ -171,22 +164,20 @@ async def test_edits_require_new_review_and_preserve_every_body(
             await service.update(
                 actors.reader.principal,
                 item.id,
-                CommentUpdate(expected_version=1, body="Version obsolete"),
+                CommentUpdate(expected_version=item.version + 1, body="Version obsolete"),
             )
         changed = await service.update(
             actors.reader.principal,
             item.id,
             CommentUpdate(expected_version=item.version, body="Corrige"),
         )
-        assert changed.status == "pending" and changed.version == item.version + 1
+        assert changed.status == "approved" and changed.version == item.version + 1
         assert changed.moderated_by is None and changed.moderation_reason is None
         events = await service.comment_events(actors.editor.principal, item.id, 20, 0)
         assert events[0].details["snapshot"]["body"] == "Mon commentaire"
         assert events[-1].details["snapshot"]["body"] == "Corrige"
     async with auth_db.factory() as session:
-        with pytest.raises(CommunityNotFound):
-            await PublicCommunityService(session).get(item.id)
-    await moderate(auth_db, actors.editor, changed)
+        assert (await PublicCommunityService(session).get(item.id)).body == "Corrige"
 
 
 async def test_logical_deletion_is_irreversible_and_keeps_audit(
@@ -232,7 +223,7 @@ async def test_logical_deletion_is_irreversible_and_keeps_audit(
             await PublicCommunityService(session).get(item.id)
 
 
-async def test_editor_and_admin_cannot_approve_their_own_comments(
+async def test_editor_and_admin_cannot_moderate_their_own_comments(
     auth_db: AuthDatabase,
     reporting_actors: ReportingActors,
     article: PublicationResponse,
@@ -243,12 +234,12 @@ async def test_editor_and_admin_cannot_approve_their_own_comments(
     ):
         item = await comment(auth_db, article, author)
         with pytest.raises(PermissionDenied):
-            await moderate(auth_db, author, item)
-        item = await moderate(auth_db, reviewer, item)
+            await moderate(auth_db, author, item, "hide", "Motif")
+        item = await moderate(auth_db, reviewer, item, "hide", "Motif")
         with pytest.raises(CommunityVersionConflict):
             await moderate(auth_db, reviewer, item.model_copy(update={"version": 1}))
         with pytest.raises(CommunityError):
-            await moderate(auth_db, reviewer, item)
+            await moderate(auth_db, reviewer, item, "hide", "Motif")
 
 
 @pytest.mark.parametrize("role", ["reader", "reporter"])
@@ -274,29 +265,25 @@ async def test_non_moderators_cannot_read_queues_audit_or_make_decisions(
             )
 
 
-@pytest.mark.parametrize("revocation", ["inactive", "email", "session", "role", "mfa"])
+@pytest.mark.parametrize("revocation", ["inactive", "session", "role"])
 async def test_authorization_is_rechecked_for_every_comment_write(
     auth_db: AuthDatabase,
     reporting_actors: ReportingActors,
     article: PublicationResponse,
     revocation: str,
 ) -> None:
-    actor = reporting_actors.editor if revocation == "mfa" else reporting_actors.reader
-    if revocation in ("inactive", "email"):
-        values = (
-            {"status": UserStatus.SUSPENDED}
-            if revocation == "inactive"
-            else {
-                "email_verified_at": None,
-            }
-        )
+    actor = reporting_actors.reader
+    if revocation == "inactive":
         await auth_db.connection.execute(
-            update(User).where(User.id == actor.principal.user_id).values(**values)
+            update(User)
+            .where(User.id == actor.principal.user_id)
+            .values(status=UserStatus.SUSPENDED)
         )
-    elif revocation in ("session", "mfa"):
-        values = {"revoked_at": utcnow()} if revocation == "session" else {"mfa_verified": False}
+    elif revocation == "session":
         await auth_db.connection.execute(
-            update(AuthSession).where(AuthSession.id == actor.principal.session_id).values(**values)
+            update(AuthSession)
+            .where(AuthSession.id == actor.principal.session_id)
+            .values(revoked_at=utcnow())
         )
     else:
         await auth_db.connection.execute(
@@ -304,11 +291,7 @@ async def test_authorization_is_rechecked_for_every_comment_write(
             .where(UserRole.user_id == actor.principal.user_id)
             .values(revoked_at=utcnow())
         )
-    expected = (
-        MFASetupRequired
-        if revocation == "mfa"
-        else (PermissionDenied if revocation == "role" else AuthError)
-    )
+    expected = PermissionDenied if revocation == "role" else AuthError
     with pytest.raises(expected):
         await comment(auth_db, article, actor)
     assert await auth_db.connection.scalar(select(func.count()).select_from(Comment)) == 0
@@ -321,17 +304,13 @@ async def test_replies_require_current_visible_root_in_same_scope(
 ) -> None:
     actors = reporting_actors
     root = await comment(auth_db, article, actors.reader)
-    with pytest.raises(CommunityNotFound):
-        await comment(auth_db, article, actors.other, parent_id=root.id, parent_version=1)
-    root = await moderate(auth_db, actors.editor, root)
     with pytest.raises(CommunityVersionConflict):
-        await comment(auth_db, article, actors.other, parent_id=root.id, parent_version=1)
+        await comment(auth_db, article, actors.other, parent_id=root.id, parent_version=2)
     with pytest.raises(CommunityNotFound):
         await comment(auth_db, article, actors.other, parent_id=uuid.uuid4(), parent_version=1)
     child = await comment(
         auth_db, article, actors.other, parent_id=root.id, parent_version=root.version
     )
-    child = await moderate(auth_db, actors.editor, child)
     with pytest.raises(CommunityError):
         await comment(
             auth_db, article, actors.reporter, parent_id=child.id, parent_version=child.version
@@ -355,7 +334,7 @@ async def test_replies_require_current_visible_root_in_same_scope(
         assert (await PublicCommunityService(session).get(child.id)).body == child.body
 
 
-async def test_edit_or_delete_parent_hides_replies_and_pending_reply_cannot_be_approved(
+async def test_edit_keeps_replies_and_deleting_parent_hides_them(
     auth_db: AuthDatabase,
     reporting_actors: ReportingActors,
     article: PublicationResponse,
@@ -371,10 +350,8 @@ async def test_edit_or_delete_parent_hides_replies_and_pending_reply_cannot_be_a
             root.id,
             CommentUpdate(expected_version=root.version, body="Nouveau contexte"),
         )
-    with pytest.raises(CommunityNotFound):
-        await moderate(auth_db, actors.editor, reply)
-    root = await moderate(auth_db, actors.editor, root)
-    reply = await moderate(auth_db, actors.editor, reply)
+    async with auth_db.factory() as session:
+        assert (await PublicCommunityService(session).get(reply.id)).body == reply.body
     async with auth_db.service() as auth:
         await CommunityService(auth).delete(
             actors.reader.principal, root.id, CommentDelete(expected_version=root.version)
@@ -391,7 +368,7 @@ async def test_withdraw_hides_discussion_but_author_can_still_delete(
 ) -> None:
     actors = reporting_actors
     item = await visible(auth_db, actors, article)
-    pending = await comment(auth_db, article, actors.other)
+    another = await comment(auth_db, article, actors.other)
     async with auth_db.service() as auth:
         await EditorialService(auth).withdraw(
             actors.admin.principal,
@@ -400,8 +377,7 @@ async def test_withdraw_hides_discussion_but_author_can_still_delete(
         )
     with pytest.raises(CommunityNotFound):
         await comment(auth_db, article, actors.reader)
-    with pytest.raises(CommunityNotFound):
-        await moderate(auth_db, actors.editor, pending)
+    assert another.status == "approved"
     async with auth_db.factory() as session:
         service = PublicCommunityService(session)
         with pytest.raises(CommunityNotFound):
@@ -443,12 +419,7 @@ async def test_reporting_requires_visible_current_other_author_and_is_unique_per
     item = await comment(auth_db, article, actors.reader)
     async with auth_db.service() as auth:
         service = CommunityService(auth)
-        data = ReportCreate(expected_version=1, category="spam", reason="Publicite")
-        with pytest.raises(CommunityNotFound):
-            await service.report(actors.other.principal, item.id, data)
-    item = await moderate(auth_db, actors.editor, item)
-    async with auth_db.service() as auth:
-        service = CommunityService(auth)
+        data = ReportCreate(expected_version=2, category="spam", reason="Publicite")
         with pytest.raises(CommunityVersionConflict):
             await service.report(actors.other.principal, item.id, data)
         data = data.model_copy(update={"expected_version": item.version})
@@ -473,7 +444,6 @@ async def test_reporting_requires_visible_current_other_author_and_is_unique_per
             item.id,
             CommentUpdate(expected_version=item.version, body="Autre texte"),
         )
-    changed = await moderate(auth_db, actors.editor, changed)
     async with auth_db.service() as auth:
         report = await CommunityService(auth).report(
             actors.other.principal,
@@ -529,7 +499,7 @@ async def test_resolution_and_hide_are_atomic_and_history_retains_reported_text(
                     decision="resolve",
                     reason="Masquage",
                     hide_comment=True,
-                    comment_expected_version=1,
+                    comment_expected_version=item.version + 1,
                 ),
             )
         result = await service.resolve(
@@ -581,7 +551,6 @@ async def test_old_report_cannot_hide_a_new_comment_revision(
             item.id,
             CommentUpdate(expected_version=item.version, body="Corrige"),
         )
-    item = await moderate(auth_db, actors.editor, item)
     async with auth_db.service() as auth:
         service = CommunityService(auth)
         with pytest.raises(CommunityVersionConflict):
@@ -643,7 +612,7 @@ async def test_failure_during_resolution_rolls_back_hide_and_both_audits(
         assert (await service.reports(actors.editor.principal, False, "open", 20, 0))[
             0
         ].version == 1
-        assert len(await service.comment_events(actors.editor.principal, item.id, 20, 0)) == 2
+        assert len(await service.comment_events(actors.editor.principal, item.id, 20, 0)) == 1
         assert len(await service.report_events(actors.editor.principal, report.id, 20, 0)) == 1
 
 
@@ -721,18 +690,18 @@ async def test_inactive_author_is_hidden_and_cannot_be_approved(
 ) -> None:
     actors = reporting_actors
     item = await visible(auth_db, actors, article)
-    pending = await comment(auth_db, article, actors.reader)
+    another = await comment(auth_db, article, actors.reader)
     reply = await comment(
         auth_db, article, actors.other, parent_id=item.id, parent_version=item.version
     )
-    reply = await moderate(auth_db, actors.editor, reply)
     await auth_db.connection.execute(
         update(User)
         .where(User.id == actors.reader.principal.user_id)
         .values(status=UserStatus.SUSPENDED)
     )
+    another = await moderate(auth_db, actors.editor, another, "hide", "Motif")
     with pytest.raises(CommunityError):
-        await moderate(auth_db, actors.editor, pending)
+        await moderate(auth_db, actors.editor, another)
     async with auth_db.factory() as session:
         service = PublicCommunityService(session)
         for identifier in (item.id, reply.id):

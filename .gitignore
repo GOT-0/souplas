@@ -3,6 +3,7 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.pytest-*/
 .mypy_cache/
 .ruff_cache/
 .coverage
@@ -19,4 +20,5 @@ web/.env.local
 web/tsconfig.tsbuildinfo
 web/tests/.artifacts/
 .tmp/
+demo-assets/
 

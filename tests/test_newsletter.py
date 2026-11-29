@@ -12,7 +12,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from conftest import AuthDatabase, ReportingActors
-from souplas.domains.auth.errors import AuthError, MFASetupRequired
+from souplas.domains.auth.errors import AuthError
 from souplas.domains.auth.security import decrypt, token_hash, utcnow
 from souplas.domains.editorial.service import EditorialService
 from souplas.domains.identity.rbac import PermissionDenied
@@ -348,6 +348,19 @@ async def test_admin_cannot_release_a_campaign_they_created_or_edited(
         )
         with pytest.raises(PermissionDenied):
             await service.queue(reporting_actors.admin.principal, edited.id, 2)
+    await auth_db.grant_super_admin(reporting_actors.admin.principal.user_id)
+    async with auth_db.service() as auth:
+        queued = await NewsletterService(auth).queue(
+            reporting_actors.admin.principal, own.id, 1
+        )
+        assert queued.status == "queued"
+    details = await auth_db.connection.scalar(
+        select(NewsletterCampaignEvent.details).where(
+            NewsletterCampaignEvent.campaign_id == own.id,
+            NewsletterCampaignEvent.action == "campaign.queued",
+        )
+    )
+    assert details is not None and details["super_admin_override"] is True
 
 
 @pytest.mark.parametrize("role", ["reader", "reporter"])
@@ -396,8 +409,8 @@ async def test_editor_cannot_release_or_read_subscriber_addresses(
         )
 
 
-@pytest.mark.parametrize("revocation", ["session", "mfa", "role"])
-async def test_campaign_authorization_rechecks_revocation_and_mfa(
+@pytest.mark.parametrize("revocation", ["session", "role"])
+async def test_campaign_authorization_rechecks_revocation(
     auth_db: AuthDatabase,
     reporting_actors: ReportingActors,
     article: PublicationResponse,
@@ -411,11 +424,12 @@ async def test_campaign_authorization_rechecks_revocation_and_mfa(
             .values(revoked_at=utcnow())
         )
     else:
-        values = {"revoked_at": utcnow()} if revocation == "session" else {"mfa_verified": False}
         await auth_db.connection.execute(
-            update(AuthSession).where(AuthSession.id == actor.principal.session_id).values(**values)
+            update(AuthSession)
+            .where(AuthSession.id == actor.principal.session_id)
+            .values(revoked_at=utcnow())
         )
-    expected = {"role": PermissionDenied, "session": AuthError, "mfa": MFASetupRequired}[revocation]
+    expected = {"role": PermissionDenied, "session": AuthError}[revocation]
     async with auth_db.service() as auth:
         with pytest.raises(expected):
             await NewsletterService(auth).create(actor.principal, content(article))

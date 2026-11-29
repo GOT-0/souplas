@@ -10,7 +10,7 @@ from sqlalchemy import Connection, delete, func, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from conftest import AuthDatabase, ReportingActors
-from souplas.domains.auth.errors import AuthError, MFASetupRequired
+from souplas.domains.auth.errors import AuthError
 from souplas.domains.auth.security import utcnow
 from souplas.domains.identity.rbac import PermissionDenied
 from souplas.domains.reporting.errors import ReportingError, ReportingInvalid, ReportingNotFound
@@ -248,7 +248,7 @@ async def test_ownership_filters_lists_details_and_history(
 
 
 @pytest.mark.parametrize("role", ["reporter", "editor", "admin"])
-async def test_reporting_requires_verified_mfa(
+async def test_reporting_permissions_work_without_totp_verification(
     auth_db: AuthDatabase,
     reporting_actors: ReportingActors,
     role: str,
@@ -261,22 +261,12 @@ async def test_reporting_requires_verified_mfa(
     )
     async with auth_db.service() as auth:
         service = ReportingService(auth)
-        with pytest.raises(MFASetupRequired):
-            await service.list_proposals(actor.principal, None, 20, 0)
-        with pytest.raises(MFASetupRequired):
-            if role == "reporter":
-                await service.create_proposal(
-                    actor.principal, ProposalInput(title="X", summary="X")
-                )
-            else:
-                await service.reassign(
-                    actor.principal,
-                    uuid.uuid4(),
-                    AssignmentInput(
-                        expected_version=1,
-                        reporter_id=reporting_actors.reporter.principal.user_id,
-                    ),
-                )
+        assert await service.list_proposals(actor.principal, None, 20, 0) == []
+        if role == "reporter":
+            proposal = await service.create_proposal(
+                actor.principal, ProposalInput(title="X", summary="X")
+            )
+            assert proposal.title == "X"
 
 
 @pytest.mark.parametrize("invalid", ["revoked", "expired", "suspended", "role_revoked"])
@@ -613,6 +603,47 @@ async def test_no_self_approval_for_subject_or_report(
                     decision="accept",
                 ),
             )
+
+
+async def test_super_admin_can_approve_own_subject_and_report_with_audit(
+    auth_db: AuthDatabase,
+    reporting_actors: ReportingActors,
+) -> None:
+    actor = reporting_actors.admin.principal
+    await auth_db.grant_super_admin(actor.user_id)
+    async with auth_db.service() as auth:
+        service = ReportingService(auth)
+        subject = await service.create_proposal(actor, ProposalInput(title="X", summary="X"))
+        subject = await service.submit_proposal(actor, subject.id, subject.version)
+        subject = await service.decide_proposal(
+            actor, subject.id,
+            ProposalDecision(
+                expected_version=subject.version,
+                decision="accept",
+                reporter_id=actor.user_id,
+            ),
+        )
+        report = await service.create_report(
+            actor,
+            ReportCreate(
+                proposal_id=subject.id,
+                title="X",
+                body="X",
+                sources=[SourceInput(label="Entretien")],
+            ),
+        )
+        report = await service.submit_report(actor, report.id, report.version)
+        report = await service.review_report(
+            actor, report.id, ReportReview(expected_version=report.version, decision="accept")
+        )
+        assert report.status == "accepted"
+    events = (await auth_db.connection.execute(
+        select(ReportingEvent.action, ReportingEvent.details).where(
+            ReportingEvent.action.in_(("proposal.accepted", "report.accepted"))
+        )
+    )).all()
+    assert len(events) == 2
+    assert all(details["super_admin_override"] is True for _, details in events)
 
 
 async def test_audit_and_revisions_are_immutable_in_postgresql(

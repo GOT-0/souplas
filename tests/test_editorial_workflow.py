@@ -5,7 +5,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 
 from conftest import AuthDatabase, ReportingActors
-from souplas.domains.auth.errors import AuthError, MFASetupRequired
+from souplas.domains.auth.errors import AuthError
 from souplas.domains.editorial.errors import (
     EditorialError,
     EditorialNotFound,
@@ -16,7 +16,7 @@ from souplas.domains.editorial.public import PublicPublicationService
 from souplas.domains.editorial.service import EditorialService
 from souplas.domains.identity.rbac import PermissionDenied
 from souplas.models.auth import AuthSession
-from souplas.models.editorial import LiveTranslation
+from souplas.models.editorial import LiveTranslation, PublicationEvent, PublicationRevision
 from souplas.models.identity import User, UserRole
 from souplas.schemas.editorial import (
     PublicationAction,
@@ -105,8 +105,17 @@ async def test_release_requires_approval_and_preserves_decision_history(
             "excerpt",
             "body",
             "published_at",
+            "geographic_scope",
+            "category",
+            "topics",
+            "country_code",
+            "department_code",
+            "locality",
+            "continent",
             "media",
+            "available_languages",
         }
+        assert public.available_languages == {"fr": "acces-eau"}
         assert "Notes originales" not in public.model_dump_json()
     assert await auth_db.connection.scalar(select(LiveTranslation.version)) == 3
 
@@ -248,6 +257,27 @@ async def test_historical_contributor_cannot_review_even_with_admin_role(
                 PublicationReview(expected_version=4, decision="approve"),
             )
         assert (await service.get(actors.editor.principal, article.id)).status == "submitted"
+    await auth_db.grant_super_admin(actors.admin.principal.user_id)
+    async with auth_db.service() as auth:
+        reviewed = await EditorialService(auth).review(
+            actors.admin.principal,
+            article.id,
+            PublicationReview(expected_version=4, decision="approve"),
+        )
+        assert reviewed.status == "approved"
+    details = await auth_db.connection.scalar(
+        select(PublicationEvent.details).where(
+            PublicationEvent.publication_id == article.id,
+            PublicationEvent.action == "publication.approved",
+        )
+    )
+    assert details is not None and details["super_admin_override"] is True
+    assert await auth_db.connection.scalar(
+        select(PublicationRevision.id).where(
+            PublicationRevision.publication_id == article.id,
+            PublicationRevision.version == reviewed.version,
+        )
+    ) is not None
 
 
 async def test_submitter_cannot_approve_another_authors_article(
@@ -399,7 +429,7 @@ async def test_workflow_rejects_stale_versions_and_double_decisions(
             await service.publish(actors.admin.principal, article.id, 4)
 
 
-@pytest.mark.parametrize("failure", ["mfa", "session", "account", "role"])
+@pytest.mark.parametrize("failure", ["session", "account", "role"])
 async def test_decision_rechecks_live_authorization(
     auth_db: AuthDatabase, reporting_actors: ReportingActors, failure: str
 ) -> None:
@@ -408,14 +438,7 @@ async def test_decision_rechecks_live_authorization(
     async with auth_db.service() as auth:
         await EditorialService(auth).submit(actors.editor.principal, article.id, 1)
     expected = PermissionDenied
-    if failure == "mfa":
-        await auth_db.connection.execute(
-            update(AuthSession)
-            .where(AuthSession.id == actors.admin.principal.session_id)
-            .values(mfa_verified=False)
-        )
-        expected = MFASetupRequired
-    elif failure == "session":
+    if failure == "session":
         from souplas.domains.auth.security import utcnow
 
         await auth_db.connection.execute(

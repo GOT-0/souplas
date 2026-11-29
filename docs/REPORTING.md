@@ -8,8 +8,8 @@ publications, traductions, medias et validations editoriales seront developpes e
 
 Un reporter est un utilisateur auquel l'administrateur attribue le role `reporter`
 via `/api/v1/identity`. Un editeur utilise le role `editor`. La migration ne cree
-aucun compte. Les trois roles internes doivent verifier leur MFA avant d'utiliser
-le module.
+aucun compte. Les trois roles internes accedent au module avec une session valide
+et les permissions attribuees.
 
 | Permission | Reporter | Editeur | Administrateur |
 |---|---|---|---|
@@ -28,19 +28,20 @@ Les lecteurs n'ont aucun acces. Les roles ne s'heritent pas par priorite.
   Ecrire exige toutefois une affectation personnelle et `reporting.write_own`,
   meme pour un administrateur.
 - Decider de son propre sujet ou examiner son propre rapport est refuse, y compris
-  aux administrateurs. Un autre editeur ou administrateur doit intervenir.
+  aux administrateurs. Un autre editeur ou administrateur doit intervenir, sauf si
+  le compte possede `super_admin.manage` : la decision personnelle est alors auditee.
 - Le createur initial ne peut pas examiner son rapport apres une reaffectation.
 - Une reaffectation retire l'acces au rapport a l'ancien reporter. L'auteur de la
   proposition conserve l'acces a cette proposition et a son journal.
-- Le compte, la session, la MFA et les droits sont recontroles a chaque operation.
+- Le compte, la session et les droits sont recontroles a chaque operation.
   L'identite de l'auteur provient de la session validee.
 
 ## Parcours
 
 1. Le reporter cree un sujet `draft` : titre, resume, lieu optionnel.
 2. Il le soumet (`submitted`) ; le contenu n'est plus modifiable pendant la decision.
-3. L'editeur l'accepte (`accepted`) et choisit un compte actif, avec email verifie
-   ou activation administrateur, disposant de `reporting.write_own`.
+3. L'editeur l'accepte (`accepted`) et choisit un compte actif disposant de
+   `reporting.write_own`.
    La decision et l'affectation sont atomiques.
    L'echeance optionnelle doit etre future.
 4. Un rejet (`rejected`) exige un motif. L'auteur peut modifier le sujet, ce qui

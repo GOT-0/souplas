@@ -41,13 +41,28 @@ export async function workspaceAction(data: FormData): Promise<void> {
       const payload = kind === 'report-save' ? { expected_version: version(data), ...body(data, ['title', 'body']), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), sources: sources(data) } : kind === 'report-submit' ? { expected_version: version(data) } : { expected_version: version(data), decision: kind === 'report-accept' ? 'accept' : 'request_changes', reason: value(data, 'reason') || null }
       await actionApi(`/reporting/reports/${reportId}${endpoint}`, json(kind === 'report-save' ? 'PUT' : 'POST', payload))
     } else if (kind === 'publication-create') {
-      const publication = await actionApi<Publication>('/editorial/publications', json('POST', { source_report_id: id(data, 'source_report_id'), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), ...body(data, ['slug', 'title', 'excerpt', 'body']) }))
+      const publication = await actionApi<Publication>('/editorial/publications', json('POST', { source_report_id: id(data, 'source_report_id'), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), geographic_scope: choose(value(data, 'geographic_scope'), ['regional', 'national', 'international']), category: value(data, 'category'), country_code: value(data, 'country_code') || null, department_code: value(data, 'department_code') || null, locality: value(data, 'locality') || null, topics: data.getAll('topics').map(String), ...body(data, ['slug', 'title', 'excerpt', 'body']) }))
       target = `/redaction/publications/${publication.id}`
+    } else if (kind === 'taxonomy-save') {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      await actionApi(`/editorial/publications/${publicationId}/taxonomy`, json('PUT', { expected_version: version(data), geographic_scope: choose(value(data, 'geographic_scope'), ['regional', 'national', 'international']), category: value(data, 'category'), country_code: value(data, 'country_code') || null, department_code: value(data, 'department_code') || null, locality: value(data, 'locality') || null, topics: data.getAll('topics').map(String) }))
     } else if (['publication-submit', 'publication-approve', 'publication-changes', 'publication-publish'].includes(kind)) {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       const endpoint = kind === 'publication-submit' ? 'submit' : kind === 'publication-publish' ? 'publish' : 'review'
       const payload = endpoint === 'review' ? { expected_version: version(data), decision: kind === 'publication-approve' ? 'approve' : 'request_changes', reason: value(data, 'reason') || null } : { expected_version: version(data) }
       await actionApi(`/editorial/publications/${publicationId}/${endpoint}`, json('POST', payload))
+    } else if (kind === 'publication-reopen') {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      const reason = value(data, 'reason')
+      if (!reason) throw new Error('Indiquez le motif de la réouverture.')
+      await actionApi(`/editorial/publications/${publicationId}/reopen`, json('POST', { expected_version: version(data), reason }))
+    } else if (kind === 'publication-restore') {
+      const publicationId = id(data, 'id')
+      target = `/redaction/publications/${publicationId}`
+      const revisionVersion = Number(value(data, 'revision_version'))
+      const reason = value(data, 'reason')
+      if (!Number.isInteger(revisionVersion) || revisionVersion < 1 || !reason) throw new Error('Renseignez la révision et le motif.')
+      await actionApi(`/editorial/publications/${publicationId}/restore`, json('POST', { expected_version: version(data), revision_version: revisionVersion, reason }))
     } else if (kind === 'translation-add' || kind === 'translation-save') {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       const language = choose(value(data, 'language'), ['fr', 'ht', 'en'])
@@ -61,21 +76,29 @@ export async function workspaceAction(data: FormData): Promise<void> {
     } else if (kind === 'media-attach') {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       await actionApi(`/editorial/publications/${publicationId}/media`, json('POST', { expected_version: version(data), media_id: id(data, 'media_id'), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), position: Number(value(data, 'position') || 0), is_cover: data.get('is_cover') === 'on', alt_text: value(data, 'alt_text'), caption: value(data, 'caption') || null }))
+    } else if (kind === 'media-detach') {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      const language = choose(value(data, 'language'), ['fr', 'ht', 'en'])
+      const mediaId = id(data, 'media_id')
+      const reason = value(data, 'reason')
+      if (!reason) throw new Error('Indiquez le motif du retrait de cette image.')
+      await actionApi(`/editorial/publications/${publicationId}/media/${language}/${mediaId}`, json('DELETE', { expected_version: version(data), reason }))
     } else if (kind === 'role-assign' || kind === 'role-revoke') {
       target = '/redaction/equipe'
       const userId = id(data, 'user_id')
-      const roleCode = choose(value(data, 'role_code'), ['reader', 'reporter', 'editor', 'admin'])
+      const roleCode = choose(value(data, 'role_code'), ['reader', 'reporter', 'editor', 'admin', 'super_admin'])
       await actionApi(`/identity/users/${userId}/roles${kind === 'role-revoke' ? '/revoke' : ''}`, json('POST', { role_code: roleCode }))
     } else if (kind === 'user-activate') {
       target = '/redaction/equipe'
       await actionApi(`/identity/users/${id(data, 'user_id')}/activate`, { method: 'POST' })
     } else if (kind === 'comment-moderate') {
       target = '/redaction/administration/moderation'
-      const decision = choose(value(data, 'decision'), ['approve', 'reject'])
-      await actionApi(`/community/moderation/comments/${id(data, 'id')}`, json('POST', { expected_version: version(data), decision, reason: decision === 'reject' ? value(data, 'reason') : null }))
+      const decision = choose(value(data, 'decision'), ['approve', 'reject', 'hide', 'delete'])
+      await actionApi(`/community/moderation/comments/${id(data, 'id')}`, json('POST', { expected_version: version(data), decision, reason: decision === 'approve' ? null : value(data, 'reason') }))
     } else if (kind === 'report-resolve') {
       target = '/redaction/administration/moderation'
-      await actionApi(`/community/moderation/reports/${id(data, 'id')}/resolve`, json('POST', { expected_version: version(data), decision: choose(value(data, 'decision'), ['resolve', 'dismiss']), reason: value(data, 'reason'), hide_comment: false }))
+      const hide = data.get('hide_comment') === 'on'
+      await actionApi(`/community/moderation/reports/${id(data, 'id')}/resolve`, json('POST', { expected_version: version(data), decision: choose(value(data, 'decision'), ['resolve', 'dismiss']), reason: value(data, 'reason'), hide_comment: hide, comment_expected_version: hide ? Number(value(data, 'comment_version')) : null }))
     } else { throw new Error('unknown action') }
   } catch (error) {
     redirect(`${target}?erreur=${encodeURIComponent(errorMessage(error))}`)

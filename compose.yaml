@@ -17,7 +17,7 @@ services:
 
   api:
     build: .
-    environment:
+    environment: &api-environment
       APP_ENV: development
       APP_DEBUG: "true"
       DATABASE_URL: ${DATABASE_URL_DOCKER:?Set DATABASE_URL_DOCKER in .env}
@@ -30,6 +30,10 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-20}
+      MAIL_MAX_ATTEMPTS: ${MAIL_MAX_ATTEMPTS:-5}
+      MAIL_RETRY_SECONDS: ${MAIL_RETRY_SECONDS:-60}
+      AUTH_PUBLIC_BASE_URL: ${AUTH_PUBLIC_BASE_URL:-http://localhost:3000}
       MEDIA_STORAGE_PATH: /app/var/media
       MEDIA_MAX_BYTES: ${MEDIA_MAX_BYTES:-10485760}
       MEDIA_MAX_PIXELS: ${MEDIA_MAX_PIXELS:-20000000}
@@ -44,6 +48,18 @@ services:
       - "8000:8000"
     volumes:
       - ./var/media:/app/var/media
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  mail-worker:
+    build: .
+    profiles: [mail]
+    environment: *api-environment
+    command: ["python", "-m", "souplas.cli", "mail-worker"]
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy

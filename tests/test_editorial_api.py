@@ -295,7 +295,16 @@ async def test_http_workflow_and_public_multilingual_content(
         "body",
         "published_at",
         "media",
+        "geographic_scope",
+        "category",
+        "topics",
+        "country_code",
+        "department_code",
+        "locality",
+        "continent",
+        "available_languages",
     }
+    assert french.json()["available_languages"] == {"fr": "acces-eau", "ht": "akse-dlo"}
     assert (await client.get(public_path + "/en/acces-eau")).status_code == 404
     listing = await client.get(public_path + "?language=ht&limit=1")
     assert len(listing.json()) == 1 and "body" not in listing.json()[0]
@@ -319,9 +328,234 @@ async def test_http_workflow_and_public_multilingual_content(
     assert (await client.get(public_path)).json() == []
 
 
-@pytest.mark.parametrize("query", ["language=es", "limit=101", "limit=0", "offset=-1"])
-async def test_http_publication_public_filters_validated(client: AsyncClient, query: str) -> None:
-    assert (await client.get("/api/v1/publications?" + query)).status_code == 422
+async def test_public_taxonomy_filters_use_approved_snapshot(
+    client: AsyncClient, auth_db: AuthDatabase, reporting_actors: ReportingActors
+) -> None:
+    actors = reporting_actors
+    article = await publication(auth_db, actors)
+    path = f"{PREFIX}/{article.id}"
+    taxonomy = await client.put(
+        path + "/taxonomy",
+        headers=actors.editor.headers,
+        json={
+            "expected_version": 1,
+            "geographic_scope": "regional",
+            "department_code": "HT-OU",
+            "category": "societe",
+            "topics": ["sante"],
+        },
+    )
+    assert taxonomy.status_code == 200 and taxonomy.json()["version"] == 2
+    assert taxonomy.json()["topics"] == ["sante"]
+    checked = await client.get(
+        PREFIX + "?geography_needs_review=false", headers=actors.editor.headers
+    )
+    unresolved = await client.get(
+        PREFIX + "?geography_needs_review=true", headers=actors.editor.headers
+    )
+    assert len(checked.json()) == 1 and unresolved.json() == []
+    assert (await client.get(path + "/events", headers=actors.editor.headers)).json()[-1][
+        "action"
+    ] == "taxonomy.updated"
+    assert (
+        await client.put(
+            path + "/taxonomy",
+            headers=actors.reader.headers,
+            json={
+                "expected_version": 2,
+                "geographic_scope": "national",
+                "category": "politique",
+                "topics": [],
+            },
+        )
+    ).status_code == 403
+    assert (
+        await client.put(
+            path + "/taxonomy",
+            headers=actors.editor.headers,
+            json={
+                "expected_version": 1,
+                "geographic_scope": "regional",
+                "department_code": "HT-OU",
+                "category": "societe",
+                "topics": [],
+            },
+        )
+    ).status_code == 409
+    for expected_version, endpoint, actor, body in (
+        (2, "submit", actors.editor, {}),
+        (3, "review", actors.admin, {"decision": "approve"}),
+        (4, "publish", actors.admin, {}),
+    ):
+        response = await client.post(
+            path + "/" + endpoint,
+            headers=actor.headers,
+            json={"expected_version": expected_version, **body},
+        )
+        assert response.status_code == 200
+    public = "/api/v1/publications"
+    for query in (
+        "geographic_scope=regional",
+        "geographic_scope=regional&category=societe",
+        "department_code=HT-OU&country_code=HT",
+        "topic=sante",
+        "major_issues=true",
+    ):
+        listing = (await client.get(f"{public}?language=fr&{query}")).json()
+        assert [row["id"] for row in listing] == [str(article.id)]
+        assert listing[0]["topics"] == ["sante"]
+    for query in (
+        "geographic_scope=national",
+        "category=politique",
+        "topic=environnement",
+        "language=ht",
+        "offset=1",
+    ):
+        assert (await client.get(f"{public}?{query}")).json() == []
+    assert (await client.get(public + "/fr/acces-eau")).json()["id"] == str(article.id)
+    reopened = await client.post(
+        path + "/reopen",
+        headers=actors.admin.headers,
+        json={"expected_version": 5, "reason": "Nouvelle classification"},
+    )
+    assert reopened.status_code == 200
+    edited = await client.put(
+        path + "/taxonomy",
+        headers=actors.editor.headers,
+        json={
+            "expected_version": 6,
+            "geographic_scope": "national",
+            "category": "societe",
+            "topics": ["faits-marquants"],
+        },
+    )
+    assert edited.status_code == 200
+    assert len((await client.get(public + "?geographic_scope=regional")).json()) == 1
+    assert (await client.get(public + "?geographic_scope=national")).json() == []
+
+
+async def test_three_geographic_scopes_can_be_published_and_filtered(
+    client: AsyncClient, auth_db: AuthDatabase, reporting_actors: ReportingActors
+) -> None:
+    actors = reporting_actors
+    examples = (
+        ("regional", "HT-NE", None, "economie"),
+        ("national", None, None, "economie"),
+        ("international", None, "FR", "economie"),
+    )
+    for index, (scope, department, country, category) in enumerate(examples):
+        report = await accepted_report(auth_db, actors)
+        payload = {
+            "source_report_id": str(report.id),
+            "language": "fr",
+            "slug": f"article-geographique-{index}",
+            "title": f"Article geographique {index}",
+            "excerpt": "Essai de classement",
+            "body": "Contenu de test",
+            "geographic_scope": scope,
+            "category": category,
+            "topics": ["environnement"],
+        }
+        if department:
+            payload["department_code"] = department
+        if country:
+            payload["country_code"] = country
+        created = await client.post(PREFIX, headers=actors.editor.headers, json=payload)
+        assert created.status_code == 201, created.text
+        path = f"{PREFIX}/{created.json()['id']}"
+        for version, action, actor, extra in (
+            (1, "submit", actors.editor, {}),
+            (2, "review", actors.admin, {"decision": "approve"}),
+            (3, "publish", actors.admin, {}),
+        ):
+            response = await client.post(
+                f"{path}/{action}",
+                headers=actor.headers,
+                json={"expected_version": version, **extra},
+            )
+            assert response.status_code == 200, response.text
+
+    search = "/api/v1/publications/search"
+    for query, expected in (
+        ({"geographic_scope": "regional", "department_code": "HT-NE"}, 1),
+        ({"geographic_scope": "national", "country_code": "HT"}, 1),
+        ({"geographic_scope": "international", "country_code": "FR"}, 1),
+        ({"country_code": "FR", "continent": "Europe", "rubric": "economie"}, 1),
+        ({"continent": "Asia"}, 0),
+    ):
+        response = await client.get(search, params=query)
+        assert response.status_code == 200, response.text
+        assert response.json()["total"] == expected
+    countries = (await client.get("/api/v1/publications/geography/countries")).json()
+    departments = (await client.get("/api/v1/publications/geography/departments")).json()
+    assert len(countries) == 249
+    assert len(departments) == 10
+
+
+async def test_public_search_matches_accented_text_and_returns_cards(
+    client: AsyncClient, auth_db: AuthDatabase, reporting_actors: ReportingActors
+) -> None:
+    actors = reporting_actors
+    article = await publication(auth_db, actors)
+    path = f"{PREFIX}/{article.id}"
+    assert (
+        await client.put(
+            path + "/taxonomy",
+            headers=actors.editor.headers,
+            json={
+                "expected_version": 1,
+                "geographic_scope": "national",
+                "category": "editorial",
+                "topics": [],
+            },
+        )
+    ).status_code == 200
+    for version, endpoint, actor, payload in (
+        (2, "submit", actors.editor, {}),
+        (3, "review", actors.admin, {"decision": "approve"}),
+        (4, "publish", actors.admin, {}),
+    ):
+        response = await client.post(
+            path + "/" + endpoint,
+            headers=actor.headers,
+            json={"expected_version": version, **payload},
+        )
+        assert response.status_code == 200
+
+    response = await client.get(
+        "/api/v1/publications/search",
+        params={"language": "fr", "q": "ENQUÊTE", "rubric": "editorial"},
+    )
+    assert response.status_code == 200
+    page = response.json()
+    assert page["total"] == 1 and len(page["items"]) == 1
+    card = page["items"][0]
+    assert card["title"] == "Acces a l'eau"
+    assert card["author_display_name"] == "Reporting test"
+    assert card["cover_media"] is None
+
+    assert (
+        await client.get("/api/v1/publications/search", params={"q": "nonexistent-title"})
+    ).json()["total"] == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [
+        ("/api/v1/publications", "language=es"),
+        ("/api/v1/publications", "limit=101"),
+        ("/api/v1/publications", "limit=0"),
+        ("/api/v1/publications", "offset=-1"),
+        ("/api/v1/publications", "geographic_scope=world"),
+        ("/api/v1/publications", "category=unknown"),
+        ("/api/v1/publications", "topic=unknown"),
+        ("/api/v1/publications/search", "rubric=unknown"),
+    ],
+)
+async def test_http_publication_public_filters_validated(
+    client: AsyncClient, path: str, query: str
+) -> None:
+    assert (await client.get(path + "?" + query)).status_code == 422
 
 
 @pytest.mark.parametrize("operation", ["submit", "review", "publish", "reopen", "withdraw"])

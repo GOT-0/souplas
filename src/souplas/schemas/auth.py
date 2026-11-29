@@ -1,7 +1,16 @@
+import re
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
 
 class AuthInput(BaseModel):
@@ -10,6 +19,7 @@ class AuthInput(BaseModel):
 
 class PasswordInput(AuthInput):
     password: SecretStr
+    confirm_password: SecretStr | None = None
 
     @field_validator("password")
     @classmethod
@@ -18,10 +28,20 @@ class PasswordInput(AuthInput):
             raise ValueError("Le mot de passe doit contenir de 12 a 128 caracteres.")
         return value
 
+    @model_validator(mode="after")
+    def passwords_match(self) -> "PasswordInput":
+        if (
+            self.confirm_password is not None
+            and self.password.get_secret_value() != self.confirm_password.get_secret_value()
+        ):
+            raise ValueError("Les mots de passe ne correspondent pas.")
+        return self
+
 
 class RegisterInput(PasswordInput):
     email: EmailStr
     display_name: str = Field(min_length=1, max_length=100)
+    return_to: str | None = Field(default=None, max_length=180)
 
     @field_validator("display_name")
     @classmethod
@@ -29,6 +49,15 @@ class RegisterInput(PasswordInput):
         value = value.strip()
         if not value:
             raise ValueError("Le nom est obligatoire.")
+        return value
+
+    @field_validator("return_to")
+    @classmethod
+    def valid_article_return(cls, value: str | None) -> str | None:
+        if value is not None and not re.fullmatch(
+            r"/(?:fr|ht|en)/articles/[a-z0-9]+(?:-[a-z0-9]+)*", value
+        ):
+            raise ValueError("Le lien de retour est invalide.")
         return value
 
 
@@ -39,7 +68,6 @@ class EmailInput(AuthInput):
 class LoginInput(AuthInput):
     email: EmailStr
     password: SecretStr = Field(min_length=1, max_length=128)
-    mfa_code: SecretStr | None = Field(default=None, min_length=6, max_length=100)
 
 
 class TokenInput(AuthInput):
@@ -64,6 +92,7 @@ class MFAStartInput(AuthInput):
 
 class MessageResponse(BaseModel):
     message: str = "Si la demande est applicable, un email sera envoye."
+    email_configured: bool = True
 
 
 class TokenResponse(BaseModel):

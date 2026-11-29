@@ -8,10 +8,17 @@
     "typecheck": "tsc --noEmit",
     "init:session": "node scripts/init-session-key.mjs",
     "test:smoke": "node tests/smoke.mjs",
-    "test:workspace": "node tests/workspace.mjs"
+    "test:workspace": "node tests/workspace.mjs",
+    "test:reader": "node tests/reader.mjs",
+    "test:subscriptions": "node tests/subscriptions.mjs",
+    "test:newsletter": "node tests/newsletter.mjs",
+    "test:operations": "node tests/operations.mjs",
+    "test:editorial-history": "node tests/editorial-history.mjs"
   },
   "dependencies": {
+    "@types/qrcode": "^1.5.6",
     "next": "^16.0.0",
+    "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

@@ -1,23 +1,35 @@
 import 'server-only'
 
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
+import { redirect } from 'next/navigation'
 
-export type SessionTokens = { access_token: string; refresh_token: string; expires_in: number; mfa_required: boolean }
-export type Me = { id: string; email: string; display_name: string; status: string; email_verified: boolean; permissions: string[]; mfa_enabled: boolean; mfa_required: boolean }
+export type SessionTokens = { access_token: string; refresh_token: string; expires_in: number }
+export type Me = { id: string; email: string; display_name: string; status: string; email_verified: boolean; permissions: string[]; avatar_url?: string | null }
 export type Proposal = { id: string; author_id: string; title: string; summary: string; location: string | null; status: string; version: number }
-export type Report = { id: string; proposal_id: string; title: string; body?: string; language: string; status: string; version: number; sources?: { label: string; url: string | null; notes: string | null }[] }
+export type Report = { id: string; proposal_id: string; created_by: string; title: string; body?: string; language: string; status: string; version: number; sources?: { label: string; url: string | null; notes: string | null }[] }
+export type ReportingEvent = { id: string; actor_id: string; action: string; details: Record<string, unknown>; occurred_at: string }
 export type Translation = { language: string; slug: string; title: string; excerpt: string; body: string }
-export type Publication = { id: string; title: string; source_report_id: string; status: string; version: number; languages: string[]; translations?: Translation[]; media?: { media_id: string; language: string; alt_text: string; is_cover: boolean }[] }
+export type Publication = { id: string; title: string; source_report_id: string; created_by: string; submitted_by: string | null; status: string; version: number; published_version?: number | null; languages: string[]; geographic_scope?: string | null; category?: string | null; topics?: string[]; country_code?: string | null; department_code?: string | null; locality?: string | null; legacy_category?: string | null; geography_needs_review?: boolean; translations?: Translation[]; media?: { media_id: string; language: string; alt_text: string; caption?: string | null; position?: number; is_cover: boolean }[] }
+export type PublicationRevision = { version: number; actor_id: string; created_at: string; snapshot: Publication }
+export type PublicationEvent = { version: number; actor_id: string; action: string; details: Record<string, unknown>; occurred_at: string }
 export type Media = { id: string; title: string; credit: string; license: string; status: string }
 export type UserRecord = { id: string; email: string; display_name: string; status: string; email_verified: boolean; admin_approved: boolean; roles: string[] }
 export type CommentRecord = { id: string; publication_id: string; author_display_name: string; body: string; language: string; status: string; version: number }
-export type CommunityReport = { id: string; comment_id: string; category: string; reason: string; version: number; status: string }
-export type Overview = { users: Record<string, number>; reports: Record<string, number>; publications: Record<string, number>; comments: Record<string, number>; community_reports: Record<string, number> }
+export type CommunityReport = { id: string; comment_id: string; comment_version: number; category: string; reason: string; version: number; status: string }
+export type NewsletterArticle = { publication_id: string; source_revision: number; position: number; slug: string; title: string; excerpt: string }
+export type NewsletterCampaign = { id: string; language: 'fr' | 'ht' | 'en'; subject: string; introduction: string; status: 'draft' | 'queued' | 'cancelled'; version: number; created_by: string; queued_by: string | null; queued_at: string | null; recipient_count: number; created_at: string; updated_at: string; articles: NewsletterArticle[]; deliveries: Record<string, number> }
+export type NewsletterEvent = { version: number; action: string; details: Record<string, unknown>; occurred_at: string }
+export type Advertisement = { id: string; created_by: string; advertiser_name: string; headline: string; description: string; destination_url: string; language: 'fr' | 'ht' | 'en'; placement: 'homepage' | 'article' | 'sidebar'; priority: number; media_id: string | null; alt_text: string | null; starts_at: string; ends_at: string; status: 'draft' | 'active' | 'paused' | 'archived'; version: number; activated_by: string | null; activated_at: string | null; created_at: string; updated_at: string }
+export type AdvertisementEvent = { id: string; actor_id: string; version: number; action: string; details: { reason?: string | null; snapshot?: Record<string, unknown> }; occurred_at: string }
+export type ArticleStatistic = { day: string; publication_id: string; language: string; source_version: number; views: number }
+export type AdvertisementStatistic = { day: string; advertisement_id: string; language: string; source_version: number; impressions: number; clicks: number }
+export type Overview = { users: Record<string, number>; reports: Record<string, number>; publications: Record<string, number>; live_languages: Record<string, number>; comments: Record<string, number>; community_reports: Record<string, number>; subscribers: Record<string, number>; newsletter_deliveries: Record<string, number>; advertisements: Record<string, number> }
 export type AuditRecord = { event_id: string; domain: string; entity_type: string; entity_id: string | null; actor_id: string | null; action: string; version: number | null; occurred_at: string }
 
 const apiOrigin = (process.env.SOUPLAS_API_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
 const cookieName = 'souplas_session'
+const guestCookieName = 'souplas_guest'
 
 export class ApiError extends Error {
   constructor(public status: number, public detail?: string) { super(`API ${status}`) }
@@ -63,6 +75,33 @@ export async function writeSession(tokens: SessionTokens): Promise<void> {
 
 export async function clearSession(): Promise<void> { (await cookies()).delete(cookieName) }
 
+export async function readGuestToken(): Promise<string | null> {
+  const value = (await cookies()).get(guestCookieName)?.value
+  if (!value) return null
+  try {
+    const bytes = Buffer.from(value, 'base64url')
+    if (bytes.length < 29) return null
+    const decipher = createDecipheriv('aes-256-gcm', key(), bytes.subarray(0, 12))
+    decipher.setAuthTag(bytes.subarray(12, 28))
+    const token = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString()
+    return /^[A-Za-z0-9_-]{40,80}$/.test(token) ? token : null
+  } catch { return null }
+}
+
+export async function ensureGuestToken(): Promise<string> {
+  const current = await readGuestToken()
+  if (current) return current
+  const token = randomBytes(32).toString('base64url')
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key(), iv)
+  const ciphertext = Buffer.concat([cipher.update(token), cipher.final()])
+  ;(await cookies()).set(guestCookieName, Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url'), {
+    httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict',
+    path: '/', maxAge: 365 * 24 * 60 * 60,
+  })
+  return token
+}
+
 export async function api<T>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
   const headers = new Headers(init.headers)
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
@@ -75,10 +114,20 @@ export async function api<T>(path: string, init: RequestInit = {}, accessToken?:
   return response.status === 204 ? undefined as T : await response.json() as T
 }
 
-export async function protectedApi<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function sessionReturnTo(returnTo?: string): Promise<string> {
+  if (returnTo) return returnTo
+  const path = (await headers()).get('x-souplas-pathname')
+  return path && /^\/redaction(?:\/[a-z0-9_-]+)*$/.test(path) ? path : '/redaction'
+}
+
+export async function protectedApi<T>(path: string, init: RequestInit = {}, returnTo?: string): Promise<T> {
   const session = await readSession()
-  if (!session) throw new ApiError(401)
-  return api<T>(path, init, session.access_token)
+  if (!session) redirect(`/session/refresh?next=${encodeURIComponent(await sessionReturnTo(returnTo))}`)
+  try { return await api<T>(path, init, session.access_token) }
+  catch (error) {
+    if (error instanceof ApiError && error.status === 401) redirect(`/session/refresh?next=${encodeURIComponent(await sessionReturnTo(returnTo))}`)
+    throw error
+  }
 }
 
 export async function actionApi<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -99,12 +148,11 @@ export function has(me: Me, permission: string): boolean { return me.permissions
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 401 && error.detail === 'Un code MFA est requis.') return 'Entrez le code de votre application d’authentification ou un code de récupération.'
     if (error.status === 400 && error.detail === 'Jeton invalide ou expire.') return 'Le jeton est invalide ou expiré. Demandez-en un nouveau.'
     if (error.status === 401) return 'Session expirée ou identifiants invalides.'
-    if (error.status === 403) return 'Accès refusé. Vérifiez votre adresse ou activez la double authentification.'
+    if (error.status === 403) return 'Action refusée : vérifiez vos droits et les règles de validation indépendante.'
     if (error.status === 404) return 'Élément introuvable.'
-    if (error.status === 409) return 'Cette opération entre en conflit avec une modification récente. Rechargez la page.'
+    if (error.status === 409) return 'Cette opération est en conflit avec l’état actuel. Vérifiez la version, les positions et les éléments déjà associés avant de réessayer.'
     if (error.status === 422) return 'Vérifiez les champs et réessayez.'
     if (error.status === 429) return 'Trop de tentatives. Réessayez plus tard.'
   }

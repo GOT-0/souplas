@@ -1,0 +1,1496 @@
+[
+  {
+    "code": "AF",
+    "alpha3": "AFG",
+    "name": "Afghanistan",
+    "continent": "Asia"
+  },
+  {
+    "code": "AL",
+    "alpha3": "ALB",
+    "name": "Albania",
+    "continent": "Europe"
+  },
+  {
+    "code": "DZ",
+    "alpha3": "DZA",
+    "name": "Algeria",
+    "continent": "Africa"
+  },
+  {
+    "code": "AS",
+    "alpha3": "ASM",
+    "name": "American Samoa",
+    "continent": "Oceania"
+  },
+  {
+    "code": "AD",
+    "alpha3": "AND",
+    "name": "Andorra",
+    "continent": "Europe"
+  },
+  {
+    "code": "AO",
+    "alpha3": "AGO",
+    "name": "Angola",
+    "continent": "Africa"
+  },
+  {
+    "code": "AI",
+    "alpha3": "AIA",
+    "name": "Anguilla",
+    "continent": "America"
+  },
+  {
+    "code": "AQ",
+    "alpha3": "ATA",
+    "name": "Antarctica",
+    "continent": "Antarctica"
+  },
+  {
+    "code": "AG",
+    "alpha3": "ATG",
+    "name": "Antigua and Barbuda",
+    "continent": "America"
+  },
+  {
+    "code": "AR",
+    "alpha3": "ARG",
+    "name": "Argentina",
+    "continent": "America"
+  },
+  {
+    "code": "AM",
+    "alpha3": "ARM",
+    "name": "Armenia",
+    "continent": "Asia"
+  },
+  {
+    "code": "AW",
+    "alpha3": "ABW",
+    "name": "Aruba",
+    "continent": "America"
+  },
+  {
+    "code": "AU",
+    "alpha3": "AUS",
+    "name": "Australia",
+    "continent": "Oceania"
+  },
+  {
+    "code": "AT",
+    "alpha3": "AUT",
+    "name": "Austria",
+    "continent": "Europe"
+  },
+  {
+    "code": "AZ",
+    "alpha3": "AZE",
+    "name": "Azerbaijan",
+    "continent": "Asia"
+  },
+  {
+    "code": "BS",
+    "alpha3": "BHS",
+    "name": "Bahamas",
+    "continent": "America"
+  },
+  {
+    "code": "BH",
+    "alpha3": "BHR",
+    "name": "Bahrain",
+    "continent": "Asia"
+  },
+  {
+    "code": "BD",
+    "alpha3": "BGD",
+    "name": "Bangladesh",
+    "continent": "Asia"
+  },
+  {
+    "code": "BB",
+    "alpha3": "BRB",
+    "name": "Barbados",
+    "continent": "America"
+  },
+  {
+    "code": "BY",
+    "alpha3": "BLR",
+    "name": "Belarus",
+    "continent": "Europe"
+  },
+  {
+    "code": "BE",
+    "alpha3": "BEL",
+    "name": "Belgium",
+    "continent": "Europe"
+  },
+  {
+    "code": "BZ",
+    "alpha3": "BLZ",
+    "name": "Belize",
+    "continent": "America"
+  },
+  {
+    "code": "BJ",
+    "alpha3": "BEN",
+    "name": "Benin",
+    "continent": "Africa"
+  },
+  {
+    "code": "BM",
+    "alpha3": "BMU",
+    "name": "Bermuda",
+    "continent": "America"
+  },
+  {
+    "code": "BT",
+    "alpha3": "BTN",
+    "name": "Bhutan",
+    "continent": "Asia"
+  },
+  {
+    "code": "BO",
+    "alpha3": "BOL",
+    "name": "Bolivia, Plurinational State of",
+    "continent": "America"
+  },
+  {
+    "code": "BQ",
+    "alpha3": "BES",
+    "name": "Bonaire, Sint Eustatius and Saba",
+    "continent": "America"
+  },
+  {
+    "code": "BA",
+    "alpha3": "BIH",
+    "name": "Bosnia and Herzegovina",
+    "continent": "Europe"
+  },
+  {
+    "code": "BW",
+    "alpha3": "BWA",
+    "name": "Botswana",
+    "continent": "Africa"
+  },
+  {
+    "code": "BV",
+    "alpha3": "BVT",
+    "name": "Bouvet Island",
+    "continent": "Antarctica"
+  },
+  {
+    "code": "BR",
+    "alpha3": "BRA",
+    "name": "Brazil",
+    "continent": "America"
+  },
+  {
+    "code": "IO",
+    "alpha3": "IOT",
+    "name": "British Indian Ocean Territory",
+    "continent": "Africa"
+  },
+  {
+    "code": "BN",
+    "alpha3": "BRN",
+    "name": "Brunei Darussalam",
+    "continent": "Asia"
+  },
+  {
+    "code": "BG",
+    "alpha3": "BGR",
+    "name": "Bulgaria",
+    "continent": "Europe"
+  },
+  {
+    "code": "BF",
+    "alpha3": "BFA",
+    "name": "Burkina Faso",
+    "continent": "Africa"
+  },
+  {
+    "code": "BI",
+    "alpha3": "BDI",
+    "name": "Burundi",
+    "continent": "Africa"
+  },
+  {
+    "code": "CV",
+    "alpha3": "CPV",
+    "name": "Cabo Verde",
+    "continent": "Africa"
+  },
+  {
+    "code": "KH",
+    "alpha3": "KHM",
+    "name": "Cambodia",
+    "continent": "Asia"
+  },
+  {
+    "code": "CM",
+    "alpha3": "CMR",
+    "name": "Cameroon",
+    "continent": "Africa"
+  },
+  {
+    "code": "CA",
+    "alpha3": "CAN",
+    "name": "Canada",
+    "continent": "America"
+  },
+  {
+    "code": "KY",
+    "alpha3": "CYM",
+    "name": "Cayman Islands",
+    "continent": "America"
+  },
+  {
+    "code": "CF",
+    "alpha3": "CAF",
+    "name": "Central African Republic",
+    "continent": "Africa"
+  },
+  {
+    "code": "TD",
+    "alpha3": "TCD",
+    "name": "Chad",
+    "continent": "Africa"
+  },
+  {
+    "code": "CL",
+    "alpha3": "CHL",
+    "name": "Chile",
+    "continent": "America"
+  },
+  {
+    "code": "CN",
+    "alpha3": "CHN",
+    "name": "China",
+    "continent": "Asia"
+  },
+  {
+    "code": "CX",
+    "alpha3": "CXR",
+    "name": "Christmas Island",
+    "continent": "Asia"
+  },
+  {
+    "code": "CC",
+    "alpha3": "CCK",
+    "name": "Cocos (Keeling) Islands",
+    "continent": "Asia"
+  },
+  {
+    "code": "CO",
+    "alpha3": "COL",
+    "name": "Colombia",
+    "continent": "America"
+  },
+  {
+    "code": "KM",
+    "alpha3": "COM",
+    "name": "Comoros",
+    "continent": "Africa"
+  },
+  {
+    "code": "CG",
+    "alpha3": "COG",
+    "name": "Congo",
+    "continent": "Africa"
+  },
+  {
+    "code": "CD",
+    "alpha3": "COD",
+    "name": "Congo, The Democratic Republic of the",
+    "continent": "Africa"
+  },
+  {
+    "code": "CK",
+    "alpha3": "COK",
+    "name": "Cook Islands",
+    "continent": "Oceania"
+  },
+  {
+    "code": "CR",
+    "alpha3": "CRI",
+    "name": "Costa Rica",
+    "continent": "America"
+  },
+  {
+    "code": "HR",
+    "alpha3": "HRV",
+    "name": "Croatia",
+    "continent": "Europe"
+  },
+  {
+    "code": "CU",
+    "alpha3": "CUB",
+    "name": "Cuba",
+    "continent": "America"
+  },
+  {
+    "code": "CW",
+    "alpha3": "CUW",
+    "name": "Curaçao",
+    "continent": "America"
+  },
+  {
+    "code": "CY",
+    "alpha3": "CYP",
+    "name": "Cyprus",
+    "continent": "Asia"
+  },
+  {
+    "code": "CZ",
+    "alpha3": "CZE",
+    "name": "Czechia",
+    "continent": "Europe"
+  },
+  {
+    "code": "CI",
+    "alpha3": "CIV",
+    "name": "Côte d'Ivoire",
+    "continent": "Africa"
+  },
+  {
+    "code": "DK",
+    "alpha3": "DNK",
+    "name": "Denmark",
+    "continent": "Europe"
+  },
+  {
+    "code": "DJ",
+    "alpha3": "DJI",
+    "name": "Djibouti",
+    "continent": "Africa"
+  },
+  {
+    "code": "DM",
+    "alpha3": "DMA",
+    "name": "Dominica",
+    "continent": "America"
+  },
+  {
+    "code": "DO",
+    "alpha3": "DOM",
+    "name": "Dominican Republic",
+    "continent": "America"
+  },
+  {
+    "code": "EC",
+    "alpha3": "ECU",
+    "name": "Ecuador",
+    "continent": "America"
+  },
+  {
+    "code": "EG",
+    "alpha3": "EGY",
+    "name": "Egypt",
+    "continent": "Africa"
+  },
+  {
+    "code": "SV",
+    "alpha3": "SLV",
+    "name": "El Salvador",
+    "continent": "America"
+  },
+  {
+    "code": "GQ",
+    "alpha3": "GNQ",
+    "name": "Equatorial Guinea",
+    "continent": "Africa"
+  },
+  {
+    "code": "ER",
+    "alpha3": "ERI",
+    "name": "Eritrea",
+    "continent": "Africa"
+  },
+  {
+    "code": "EE",
+    "alpha3": "EST",
+    "name": "Estonia",
+    "continent": "Europe"
+  },
+  {
+    "code": "SZ",
+    "alpha3": "SWZ",
+    "name": "Eswatini",
+    "continent": "Africa"
+  },
+  {
+    "code": "ET",
+    "alpha3": "ETH",
+    "name": "Ethiopia",
+    "continent": "Africa"
+  },
+  {
+    "code": "FK",
+    "alpha3": "FLK",
+    "name": "Falkland Islands (Malvinas)",
+    "continent": "America"
+  },
+  {
+    "code": "FO",
+    "alpha3": "FRO",
+    "name": "Faroe Islands",
+    "continent": "Europe"
+  },
+  {
+    "code": "FJ",
+    "alpha3": "FJI",
+    "name": "Fiji",
+    "continent": "Oceania"
+  },
+  {
+    "code": "FI",
+    "alpha3": "FIN",
+    "name": "Finland",
+    "continent": "Europe"
+  },
+  {
+    "code": "FR",
+    "alpha3": "FRA",
+    "name": "France",
+    "continent": "Europe"
+  },
+  {
+    "code": "GF",
+    "alpha3": "GUF",
+    "name": "French Guiana",
+    "continent": "America"
+  },
+  {
+    "code": "PF",
+    "alpha3": "PYF",
+    "name": "French Polynesia",
+    "continent": "Oceania"
+  },
+  {
+    "code": "TF",
+    "alpha3": "ATF",
+    "name": "French Southern Territories",
+    "continent": "Africa"
+  },
+  {
+    "code": "GA",
+    "alpha3": "GAB",
+    "name": "Gabon",
+    "continent": "Africa"
+  },
+  {
+    "code": "GM",
+    "alpha3": "GMB",
+    "name": "Gambia",
+    "continent": "Africa"
+  },
+  {
+    "code": "GE",
+    "alpha3": "GEO",
+    "name": "Georgia",
+    "continent": "Asia"
+  },
+  {
+    "code": "DE",
+    "alpha3": "DEU",
+    "name": "Germany",
+    "continent": "Europe"
+  },
+  {
+    "code": "GH",
+    "alpha3": "GHA",
+    "name": "Ghana",
+    "continent": "Africa"
+  },
+  {
+    "code": "GI",
+    "alpha3": "GIB",
+    "name": "Gibraltar",
+    "continent": "Europe"
+  },
+  {
+    "code": "GR",
+    "alpha3": "GRC",
+    "name": "Greece",
+    "continent": "Europe"
+  },
+  {
+    "code": "GL",
+    "alpha3": "GRL",
+    "name": "Greenland",
+    "continent": "America"
+  },
+  {
+    "code": "GD",
+    "alpha3": "GRD",
+    "name": "Grenada",
+    "continent": "America"
+  },
+  {
+    "code": "GP",
+    "alpha3": "GLP",
+    "name": "Guadeloupe",
+    "continent": "America"
+  },
+  {
+    "code": "GU",
+    "alpha3": "GUM",
+    "name": "Guam",
+    "continent": "Oceania"
+  },
+  {
+    "code": "GT",
+    "alpha3": "GTM",
+    "name": "Guatemala",
+    "continent": "America"
+  },
+  {
+    "code": "GG",
+    "alpha3": "GGY",
+    "name": "Guernsey",
+    "continent": "Europe"
+  },
+  {
+    "code": "GN",
+    "alpha3": "GIN",
+    "name": "Guinea",
+    "continent": "Africa"
+  },
+  {
+    "code": "GW",
+    "alpha3": "GNB",
+    "name": "Guinea-Bissau",
+    "continent": "Africa"
+  },
+  {
+    "code": "GY",
+    "alpha3": "GUY",
+    "name": "Guyana",
+    "continent": "America"
+  },
+  {
+    "code": "HT",
+    "alpha3": "HTI",
+    "name": "Haiti",
+    "continent": "America"
+  },
+  {
+    "code": "HM",
+    "alpha3": "HMD",
+    "name": "Heard Island and McDonald Islands",
+    "continent": "Antarctica"
+  },
+  {
+    "code": "VA",
+    "alpha3": "VAT",
+    "name": "Holy See (Vatican City State)",
+    "continent": "Europe"
+  },
+  {
+    "code": "HN",
+    "alpha3": "HND",
+    "name": "Honduras",
+    "continent": "America"
+  },
+  {
+    "code": "HK",
+    "alpha3": "HKG",
+    "name": "Hong Kong",
+    "continent": "Asia"
+  },
+  {
+    "code": "HU",
+    "alpha3": "HUN",
+    "name": "Hungary",
+    "continent": "Europe"
+  },
+  {
+    "code": "IS",
+    "alpha3": "ISL",
+    "name": "Iceland",
+    "continent": "Europe"
+  },
+  {
+    "code": "IN",
+    "alpha3": "IND",
+    "name": "India",
+    "continent": "Asia"
+  },
+  {
+    "code": "ID",
+    "alpha3": "IDN",
+    "name": "Indonesia",
+    "continent": "Asia"
+  },
+  {
+    "code": "IR",
+    "alpha3": "IRN",
+    "name": "Iran, Islamic Republic of",
+    "continent": "Asia"
+  },
+  {
+    "code": "IQ",
+    "alpha3": "IRQ",
+    "name": "Iraq",
+    "continent": "Asia"
+  },
+  {
+    "code": "IE",
+    "alpha3": "IRL",
+    "name": "Ireland",
+    "continent": "Europe"
+  },
+  {
+    "code": "IM",
+    "alpha3": "IMN",
+    "name": "Isle of Man",
+    "continent": "Europe"
+  },
+  {
+    "code": "IL",
+    "alpha3": "ISR",
+    "name": "Israel",
+    "continent": "Asia"
+  },
+  {
+    "code": "IT",
+    "alpha3": "ITA",
+    "name": "Italy",
+    "continent": "Europe"
+  },
+  {
+    "code": "JM",
+    "alpha3": "JAM",
+    "name": "Jamaica",
+    "continent": "America"
+  },
+  {
+    "code": "JP",
+    "alpha3": "JPN",
+    "name": "Japan",
+    "continent": "Asia"
+  },
+  {
+    "code": "JE",
+    "alpha3": "JEY",
+    "name": "Jersey",
+    "continent": "Europe"
+  },
+  {
+    "code": "JO",
+    "alpha3": "JOR",
+    "name": "Jordan",
+    "continent": "Asia"
+  },
+  {
+    "code": "KZ",
+    "alpha3": "KAZ",
+    "name": "Kazakhstan",
+    "continent": "Asia"
+  },
+  {
+    "code": "KE",
+    "alpha3": "KEN",
+    "name": "Kenya",
+    "continent": "Africa"
+  },
+  {
+    "code": "KI",
+    "alpha3": "KIR",
+    "name": "Kiribati",
+    "continent": "Oceania"
+  },
+  {
+    "code": "KP",
+    "alpha3": "PRK",
+    "name": "Korea, Democratic People's Republic of",
+    "continent": "Asia"
+  },
+  {
+    "code": "KR",
+    "alpha3": "KOR",
+    "name": "Korea, Republic of",
+    "continent": "Asia"
+  },
+  {
+    "code": "KW",
+    "alpha3": "KWT",
+    "name": "Kuwait",
+    "continent": "Asia"
+  },
+  {
+    "code": "KG",
+    "alpha3": "KGZ",
+    "name": "Kyrgyzstan",
+    "continent": "Asia"
+  },
+  {
+    "code": "LA",
+    "alpha3": "LAO",
+    "name": "Lao People's Democratic Republic",
+    "continent": "Asia"
+  },
+  {
+    "code": "LV",
+    "alpha3": "LVA",
+    "name": "Latvia",
+    "continent": "Europe"
+  },
+  {
+    "code": "LB",
+    "alpha3": "LBN",
+    "name": "Lebanon",
+    "continent": "Asia"
+  },
+  {
+    "code": "LS",
+    "alpha3": "LSO",
+    "name": "Lesotho",
+    "continent": "Africa"
+  },
+  {
+    "code": "LR",
+    "alpha3": "LBR",
+    "name": "Liberia",
+    "continent": "Africa"
+  },
+  {
+    "code": "LY",
+    "alpha3": "LBY",
+    "name": "Libya",
+    "continent": "Africa"
+  },
+  {
+    "code": "LI",
+    "alpha3": "LIE",
+    "name": "Liechtenstein",
+    "continent": "Europe"
+  },
+  {
+    "code": "LT",
+    "alpha3": "LTU",
+    "name": "Lithuania",
+    "continent": "Europe"
+  },
+  {
+    "code": "LU",
+    "alpha3": "LUX",
+    "name": "Luxembourg",
+    "continent": "Europe"
+  },
+  {
+    "code": "MO",
+    "alpha3": "MAC",
+    "name": "Macao",
+    "continent": "Asia"
+  },
+  {
+    "code": "MG",
+    "alpha3": "MDG",
+    "name": "Madagascar",
+    "continent": "Africa"
+  },
+  {
+    "code": "MW",
+    "alpha3": "MWI",
+    "name": "Malawi",
+    "continent": "Africa"
+  },
+  {
+    "code": "MY",
+    "alpha3": "MYS",
+    "name": "Malaysia",
+    "continent": "Asia"
+  },
+  {
+    "code": "MV",
+    "alpha3": "MDV",
+    "name": "Maldives",
+    "continent": "Asia"
+  },
+  {
+    "code": "ML",
+    "alpha3": "MLI",
+    "name": "Mali",
+    "continent": "Africa"
+  },
+  {
+    "code": "MT",
+    "alpha3": "MLT",
+    "name": "Malta",
+    "continent": "Europe"
+  },
+  {
+    "code": "MH",
+    "alpha3": "MHL",
+    "name": "Marshall Islands",
+    "continent": "Oceania"
+  },
+  {
+    "code": "MQ",
+    "alpha3": "MTQ",
+    "name": "Martinique",
+    "continent": "America"
+  },
+  {
+    "code": "MR",
+    "alpha3": "MRT",
+    "name": "Mauritania",
+    "continent": "Africa"
+  },
+  {
+    "code": "MU",
+    "alpha3": "MUS",
+    "name": "Mauritius",
+    "continent": "Africa"
+  },
+  {
+    "code": "YT",
+    "alpha3": "MYT",
+    "name": "Mayotte",
+    "continent": "Africa"
+  },
+  {
+    "code": "MX",
+    "alpha3": "MEX",
+    "name": "Mexico",
+    "continent": "America"
+  },
+  {
+    "code": "FM",
+    "alpha3": "FSM",
+    "name": "Micronesia, Federated States of",
+    "continent": "Oceania"
+  },
+  {
+    "code": "MD",
+    "alpha3": "MDA",
+    "name": "Moldova, Republic of",
+    "continent": "Europe"
+  },
+  {
+    "code": "MC",
+    "alpha3": "MCO",
+    "name": "Monaco",
+    "continent": "Europe"
+  },
+  {
+    "code": "MN",
+    "alpha3": "MNG",
+    "name": "Mongolia",
+    "continent": "Asia"
+  },
+  {
+    "code": "ME",
+    "alpha3": "MNE",
+    "name": "Montenegro",
+    "continent": "Europe"
+  },
+  {
+    "code": "MS",
+    "alpha3": "MSR",
+    "name": "Montserrat",
+    "continent": "America"
+  },
+  {
+    "code": "MA",
+    "alpha3": "MAR",
+    "name": "Morocco",
+    "continent": "Africa"
+  },
+  {
+    "code": "MZ",
+    "alpha3": "MOZ",
+    "name": "Mozambique",
+    "continent": "Africa"
+  },
+  {
+    "code": "MM",
+    "alpha3": "MMR",
+    "name": "Myanmar",
+    "continent": "Asia"
+  },
+  {
+    "code": "NA",
+    "alpha3": "NAM",
+    "name": "Namibia",
+    "continent": "Africa"
+  },
+  {
+    "code": "NR",
+    "alpha3": "NRU",
+    "name": "Nauru",
+    "continent": "Oceania"
+  },
+  {
+    "code": "NP",
+    "alpha3": "NPL",
+    "name": "Nepal",
+    "continent": "Asia"
+  },
+  {
+    "code": "NL",
+    "alpha3": "NLD",
+    "name": "Netherlands",
+    "continent": "Europe"
+  },
+  {
+    "code": "NC",
+    "alpha3": "NCL",
+    "name": "New Caledonia",
+    "continent": "Oceania"
+  },
+  {
+    "code": "NZ",
+    "alpha3": "NZL",
+    "name": "New Zealand",
+    "continent": "Oceania"
+  },
+  {
+    "code": "NI",
+    "alpha3": "NIC",
+    "name": "Nicaragua",
+    "continent": "America"
+  },
+  {
+    "code": "NE",
+    "alpha3": "NER",
+    "name": "Niger",
+    "continent": "Africa"
+  },
+  {
+    "code": "NG",
+    "alpha3": "NGA",
+    "name": "Nigeria",
+    "continent": "Africa"
+  },
+  {
+    "code": "NU",
+    "alpha3": "NIU",
+    "name": "Niue",
+    "continent": "Oceania"
+  },
+  {
+    "code": "NF",
+    "alpha3": "NFK",
+    "name": "Norfolk Island",
+    "continent": "Oceania"
+  },
+  {
+    "code": "MK",
+    "alpha3": "MKD",
+    "name": "North Macedonia",
+    "continent": "Europe"
+  },
+  {
+    "code": "MP",
+    "alpha3": "MNP",
+    "name": "Northern Mariana Islands",
+    "continent": "Oceania"
+  },
+  {
+    "code": "NO",
+    "alpha3": "NOR",
+    "name": "Norway",
+    "continent": "Europe"
+  },
+  {
+    "code": "OM",
+    "alpha3": "OMN",
+    "name": "Oman",
+    "continent": "Asia"
+  },
+  {
+    "code": "PK",
+    "alpha3": "PAK",
+    "name": "Pakistan",
+    "continent": "Asia"
+  },
+  {
+    "code": "PW",
+    "alpha3": "PLW",
+    "name": "Palau",
+    "continent": "Oceania"
+  },
+  {
+    "code": "PS",
+    "alpha3": "PSE",
+    "name": "Palestine, State of",
+    "continent": "Asia"
+  },
+  {
+    "code": "PA",
+    "alpha3": "PAN",
+    "name": "Panama",
+    "continent": "America"
+  },
+  {
+    "code": "PG",
+    "alpha3": "PNG",
+    "name": "Papua New Guinea",
+    "continent": "Oceania"
+  },
+  {
+    "code": "PY",
+    "alpha3": "PRY",
+    "name": "Paraguay",
+    "continent": "America"
+  },
+  {
+    "code": "PE",
+    "alpha3": "PER",
+    "name": "Peru",
+    "continent": "America"
+  },
+  {
+    "code": "PH",
+    "alpha3": "PHL",
+    "name": "Philippines",
+    "continent": "Asia"
+  },
+  {
+    "code": "PN",
+    "alpha3": "PCN",
+    "name": "Pitcairn",
+    "continent": "Oceania"
+  },
+  {
+    "code": "PL",
+    "alpha3": "POL",
+    "name": "Poland",
+    "continent": "Europe"
+  },
+  {
+    "code": "PT",
+    "alpha3": "PRT",
+    "name": "Portugal",
+    "continent": "Europe"
+  },
+  {
+    "code": "PR",
+    "alpha3": "PRI",
+    "name": "Puerto Rico",
+    "continent": "America"
+  },
+  {
+    "code": "QA",
+    "alpha3": "QAT",
+    "name": "Qatar",
+    "continent": "Asia"
+  },
+  {
+    "code": "RO",
+    "alpha3": "ROU",
+    "name": "Romania",
+    "continent": "Europe"
+  },
+  {
+    "code": "RU",
+    "alpha3": "RUS",
+    "name": "Russian Federation",
+    "continent": "Europe"
+  },
+  {
+    "code": "RW",
+    "alpha3": "RWA",
+    "name": "Rwanda",
+    "continent": "Africa"
+  },
+  {
+    "code": "RE",
+    "alpha3": "REU",
+    "name": "Réunion",
+    "continent": "Africa"
+  },
+  {
+    "code": "BL",
+    "alpha3": "BLM",
+    "name": "Saint Barthélemy",
+    "continent": "America"
+  },
+  {
+    "code": "SH",
+    "alpha3": "SHN",
+    "name": "Saint Helena, Ascension and Tristan da Cunha",
+    "continent": "Africa"
+  },
+  {
+    "code": "KN",
+    "alpha3": "KNA",
+    "name": "Saint Kitts and Nevis",
+    "continent": "America"
+  },
+  {
+    "code": "LC",
+    "alpha3": "LCA",
+    "name": "Saint Lucia",
+    "continent": "America"
+  },
+  {
+    "code": "MF",
+    "alpha3": "MAF",
+    "name": "Saint Martin (French part)",
+    "continent": "America"
+  },
+  {
+    "code": "PM",
+    "alpha3": "SPM",
+    "name": "Saint Pierre and Miquelon",
+    "continent": "America"
+  },
+  {
+    "code": "VC",
+    "alpha3": "VCT",
+    "name": "Saint Vincent and the Grenadines",
+    "continent": "America"
+  },
+  {
+    "code": "WS",
+    "alpha3": "WSM",
+    "name": "Samoa",
+    "continent": "Oceania"
+  },
+  {
+    "code": "SM",
+    "alpha3": "SMR",
+    "name": "San Marino",
+    "continent": "Europe"
+  },
+  {
+    "code": "ST",
+    "alpha3": "STP",
+    "name": "Sao Tome and Principe",
+    "continent": "Africa"
+  },
+  {
+    "code": "SA",
+    "alpha3": "SAU",
+    "name": "Saudi Arabia",
+    "continent": "Asia"
+  },
+  {
+    "code": "SN",
+    "alpha3": "SEN",
+    "name": "Senegal",
+    "continent": "Africa"
+  },
+  {
+    "code": "RS",
+    "alpha3": "SRB",
+    "name": "Serbia",
+    "continent": "Europe"
+  },
+  {
+    "code": "SC",
+    "alpha3": "SYC",
+    "name": "Seychelles",
+    "continent": "Africa"
+  },
+  {
+    "code": "SL",
+    "alpha3": "SLE",
+    "name": "Sierra Leone",
+    "continent": "Africa"
+  },
+  {
+    "code": "SG",
+    "alpha3": "SGP",
+    "name": "Singapore",
+    "continent": "Asia"
+  },
+  {
+    "code": "SX",
+    "alpha3": "SXM",
+    "name": "Sint Maarten (Dutch part)",
+    "continent": "America"
+  },
+  {
+    "code": "SK",
+    "alpha3": "SVK",
+    "name": "Slovakia",
+    "continent": "Europe"
+  },
+  {
+    "code": "SI",
+    "alpha3": "SVN",
+    "name": "Slovenia",
+    "continent": "Europe"
+  },
+  {
+    "code": "SB",
+    "alpha3": "SLB",
+    "name": "Solomon Islands",
+    "continent": "Oceania"
+  },
+  {
+    "code": "SO",
+    "alpha3": "SOM",
+    "name": "Somalia",
+    "continent": "Africa"
+  },
+  {
+    "code": "ZA",
+    "alpha3": "ZAF",
+    "name": "South Africa",
+    "continent": "Africa"
+  },
+  {
+    "code": "GS",
+    "alpha3": "SGS",
+    "name": "South Georgia and the South Sandwich Islands",
+    "continent": "Antarctica"
+  },
+  {
+    "code": "SS",
+    "alpha3": "SSD",
+    "name": "South Sudan",
+    "continent": "Africa"
+  },
+  {
+    "code": "ES",
+    "alpha3": "ESP",
+    "name": "Spain",
+    "continent": "Europe"
+  },
+  {
+    "code": "LK",
+    "alpha3": "LKA",
+    "name": "Sri Lanka",
+    "continent": "Asia"
+  },
+  {
+    "code": "SD",
+    "alpha3": "SDN",
+    "name": "Sudan",
+    "continent": "Africa"
+  },
+  {
+    "code": "SR",
+    "alpha3": "SUR",
+    "name": "Suriname",
+    "continent": "America"
+  },
+  {
+    "code": "SJ",
+    "alpha3": "SJM",
+    "name": "Svalbard and Jan Mayen",
+    "continent": "Europe"
+  },
+  {
+    "code": "SE",
+    "alpha3": "SWE",
+    "name": "Sweden",
+    "continent": "Europe"
+  },
+  {
+    "code": "CH",
+    "alpha3": "CHE",
+    "name": "Switzerland",
+    "continent": "Europe"
+  },
+  {
+    "code": "SY",
+    "alpha3": "SYR",
+    "name": "Syrian Arab Republic",
+    "continent": "Asia"
+  },
+  {
+    "code": "TW",
+    "alpha3": "TWN",
+    "name": "Taiwan, Province of China",
+    "continent": "Asia"
+  },
+  {
+    "code": "TJ",
+    "alpha3": "TJK",
+    "name": "Tajikistan",
+    "continent": "Asia"
+  },
+  {
+    "code": "TZ",
+    "alpha3": "TZA",
+    "name": "Tanzania, United Republic of",
+    "continent": "Africa"
+  },
+  {
+    "code": "TH",
+    "alpha3": "THA",
+    "name": "Thailand",
+    "continent": "Asia"
+  },
+  {
+    "code": "TL",
+    "alpha3": "TLS",
+    "name": "Timor-Leste",
+    "continent": "Asia"
+  },
+  {
+    "code": "TG",
+    "alpha3": "TGO",
+    "name": "Togo",
+    "continent": "Africa"
+  },
+  {
+    "code": "TK",
+    "alpha3": "TKL",
+    "name": "Tokelau",
+    "continent": "Oceania"
+  },
+  {
+    "code": "TO",
+    "alpha3": "TON",
+    "name": "Tonga",
+    "continent": "Oceania"
+  },
+  {
+    "code": "TT",
+    "alpha3": "TTO",
+    "name": "Trinidad and Tobago",
+    "continent": "America"
+  },
+  {
+    "code": "TN",
+    "alpha3": "TUN",
+    "name": "Tunisia",
+    "continent": "Africa"
+  },
+  {
+    "code": "TM",
+    "alpha3": "TKM",
+    "name": "Turkmenistan",
+    "continent": "Asia"
+  },
+  {
+    "code": "TC",
+    "alpha3": "TCA",
+    "name": "Turks and Caicos Islands",
+    "continent": "America"
+  },
+  {
+    "code": "TV",
+    "alpha3": "TUV",
+    "name": "Tuvalu",
+    "continent": "Oceania"
+  },
+  {
+    "code": "TR",
+    "alpha3": "TUR",
+    "name": "Türkiye",
+    "continent": "Asia"
+  },
+  {
+    "code": "UG",
+    "alpha3": "UGA",
+    "name": "Uganda",
+    "continent": "Africa"
+  },
+  {
+    "code": "UA",
+    "alpha3": "UKR",
+    "name": "Ukraine",
+    "continent": "Europe"
+  },
+  {
+    "code": "AE",
+    "alpha3": "ARE",
+    "name": "United Arab Emirates",
+    "continent": "Asia"
+  },
+  {
+    "code": "GB",
+    "alpha3": "GBR",
+    "name": "United Kingdom",
+    "continent": "Europe"
+  },
+  {
+    "code": "US",
+    "alpha3": "USA",
+    "name": "United States",
+    "continent": "America"
+  },
+  {
+    "code": "UM",
+    "alpha3": "UMI",
+    "name": "United States Minor Outlying Islands",
+    "continent": "Oceania"
+  },
+  {
+    "code": "UY",
+    "alpha3": "URY",
+    "name": "Uruguay",
+    "continent": "America"
+  },
+  {
+    "code": "UZ",
+    "alpha3": "UZB",
+    "name": "Uzbekistan",
+    "continent": "Asia"
+  },
+  {
+    "code": "VU",
+    "alpha3": "VUT",
+    "name": "Vanuatu",
+    "continent": "Oceania"
+  },
+  {
+    "code": "VE",
+    "alpha3": "VEN",
+    "name": "Venezuela, Bolivarian Republic of",
+    "continent": "America"
+  },
+  {
+    "code": "VN",
+    "alpha3": "VNM",
+    "name": "Viet Nam",
+    "continent": "Asia"
+  },
+  {
+    "code": "VG",
+    "alpha3": "VGB",
+    "name": "Virgin Islands, British",
+    "continent": "America"
+  },
+  {
+    "code": "VI",
+    "alpha3": "VIR",
+    "name": "Virgin Islands, U.S.",
+    "continent": "America"
+  },
+  {
+    "code": "WF",
+    "alpha3": "WLF",
+    "name": "Wallis and Futuna",
+    "continent": "Oceania"
+  },
+  {
+    "code": "EH",
+    "alpha3": "ESH",
+    "name": "Western Sahara",
+    "continent": "Africa"
+  },
+  {
+    "code": "YE",
+    "alpha3": "YEM",
+    "name": "Yemen",
+    "continent": "Asia"
+  },
+  {
+    "code": "ZM",
+    "alpha3": "ZMB",
+    "name": "Zambia",
+    "continent": "Africa"
+  },
+  {
+    "code": "ZW",
+    "alpha3": "ZWE",
+    "name": "Zimbabwe",
+    "continent": "Africa"
+  },
+  {
+    "code": "AX",
+    "alpha3": "ALA",
+    "name": "Åland Islands",
+    "continent": "Europe"
+  }
+]

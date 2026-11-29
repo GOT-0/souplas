@@ -1,3 +1,4 @@
+import json
 import uuid
 from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
@@ -13,9 +14,8 @@ from souplas.domains.auth.errors import (
     BootstrapRefused,
     InvalidActionToken,
     MFAAlreadyConfigured,
-    MFARequired,
-    MFASetupRequired,
     RateLimited,
+    SuperAdminBootstrapRefused,
 )
 from souplas.domains.auth.security import decrypt, token_hash, utcnow, verify_password
 from souplas.domains.auth.service import Principal
@@ -55,7 +55,7 @@ async def enroll_admin(db: AuthDatabase) -> tuple[str, Principal, list[str]]:
     async with db.service() as service:
         await service.bootstrap_admin(email, PASSWORD, "Operator")
         tokens = await service.login(email, PASSWORD)
-        assert tokens.mfa_required
+        assert not tokens.mfa_required
         principal = await service.authenticate(tokens.access_token)
         uri = await service.start_mfa(principal, PASSWORD)
         secret = parse_qs(urlparse(uri).query)["secret"][0]
@@ -63,7 +63,7 @@ async def enroll_admin(db: AuthDatabase) -> tuple[str, Principal, list[str]]:
     return email, principal, codes
 
 
-async def test_registration_pending_profile_reader_hash_and_encrypted_mail(
+async def test_registration_active_profile_reader_hash_and_encrypted_mail(
     auth_db: AuthDatabase,
 ) -> None:
     email, user_id = await registered(auth_db)
@@ -72,7 +72,7 @@ async def test_registration_pending_profile_reader_hash_and_encrypted_mail(
         .mappings()
         .one()
     )
-    assert row["status"] == UserStatus.PENDING
+    assert row["status"] == UserStatus.ACTIVE
     assert row["password_hash"] != PASSWORD
     assert await verify_password(PASSWORD, row["password_hash"])
     assert (
@@ -93,8 +93,10 @@ async def test_registration_pending_profile_reader_hash_and_encrypted_mail(
     payload = await auth_db.connection.scalar(select(AuthMail.payload_ciphertext))
     assert token not in payload and email not in payload
     async with auth_db.service() as service:
-        with pytest.raises(AuthError):
-            await service.login(email, PASSWORD)
+        pair = await service.login(email, PASSWORD)
+        assert not pair.mfa_required
+        principal = await service.authenticate(pair.access_token)
+        assert (await service.me(principal)).email_verified is False
 
 
 async def test_duplicate_registration_preserves_credentials(auth_db: AuthDatabase) -> None:
@@ -105,6 +107,19 @@ async def test_duplicate_registration_preserves_credentials(auth_db: AuthDatabas
     hashed = await auth_db.connection.scalar(select(User.password_hash).where(User.id == user_id))
     assert await verify_password(PASSWORD, hashed)
     assert await auth_db.connection.scalar(select(func.count()).select_from(AuthMail)) == 1
+
+
+async def test_registration_mail_link_keeps_safe_article_return(auth_db: AuthDatabase) -> None:
+    async with auth_db.service() as service:
+        await service.register(
+            "link-reader@example.org", PASSWORD, "Link Reader", "/fr/articles/un-article"
+        )
+    token = await auth_db.latest_token()
+    payload = await auth_db.connection.scalar(select(AuthMail.payload_ciphertext))
+    message = json.loads(decrypt(auth_db.settings, payload))
+    assert "/compte/verification?next=%2Ffr%2Farticles%2Fun-article#token=" in message["body"]
+    assert token in message["body"]
+    assert token not in payload
 
 
 async def test_verification_single_use_and_activation(auth_db: AuthDatabase) -> None:
@@ -169,6 +184,7 @@ async def test_login_case_insensitive_and_me_with_hash_only_sessions(auth_db: Au
                 "comments.update_own",
                 "comments.delete_own",
                 "comments.report",
+                "publications.like",
             ]
         )
         with pytest.raises(PermissionDenied):
@@ -282,56 +298,81 @@ async def test_reset_password_single_use_and_revokes_all_sessions(auth_db: AuthD
         await service.login(email, "New test password 1234")
 
 
-async def test_bootstrap_admin_requires_mfa_and_refuses_second_admin(auth_db: AuthDatabase) -> None:
+async def test_bootstrap_admin_allows_password_login_and_refuses_second_admin(
+    auth_db: AuthDatabase,
+) -> None:
     email = f"admin-{uuid.uuid4()}@example.org"
     async with auth_db.service() as service:
         user_id = await service.bootstrap_admin(email, PASSWORD, "Operator")
         with pytest.raises(BootstrapRefused):
             await service.bootstrap_admin("other@example.org", PASSWORD, "Other")
         pair = await service.login(email, PASSWORD)
-        assert pair.mfa_required
+        assert not pair.mfa_required
         principal = await service.authenticate(pair.access_token)
-        assert (await service.me(principal)).permissions == []
-        with pytest.raises(MFASetupRequired):
-            await service.roles(principal)
-        with pytest.raises(AuthError):
-            await service.refresh(pair.refresh_token)
+        assert "roles.assign" in (await service.me(principal)).permissions
+        assert len(await service.roles(principal)) == 5
+        refreshed = await service.refresh(pair.refresh_token)
+        await service.authenticate(refreshed.access_token)
     assert (
         await auth_db.connection.scalar(select(User.email_verified_at).where(User.id == user_id))
         is not None
     )
 
 
-async def test_mfa_encrypted_replay_recovery_single_use_and_admin_rbac(
+async def test_promote_existing_admin_requires_password_and_runs_only_once(
+    auth_db: AuthDatabase,
+) -> None:
+    email = f"admin-{uuid.uuid4()}@example.org"
+    async with auth_db.service() as service:
+        user_id = await service.bootstrap_admin(email, PASSWORD, "Operator")
+        with pytest.raises(AuthError):
+            await service.bootstrap_super_admin(email, "wrong password")
+        with pytest.raises(AuthError):
+            await service.bootstrap_super_admin("missing@example.org", PASSWORD)
+        reader_email, _ = await registered(auth_db)
+        with pytest.raises(AuthError):
+            await service.bootstrap_super_admin(reader_email, PASSWORD)
+        assert await service.bootstrap_super_admin(email, PASSWORD) == user_id
+        with pytest.raises(SuperAdminBootstrapRefused):
+            await service.bootstrap_super_admin(email, PASSWORD)
+        pair = await service.login(email, PASSWORD)
+        principal = await service.authenticate(pair.access_token)
+        assert set((await service.me(principal)).permissions) == set(PermissionCode)
+    assert await auth_db.connection.scalar(
+        select(func.count()).select_from(AuthEvent).where(
+            AuthEvent.action == "auth.super_admin_bootstrapped", AuthEvent.user_id == user_id
+        )
+    ) == 1
+
+
+async def test_existing_mfa_enrollment_does_not_block_password_login(
     auth_db: AuthDatabase,
 ) -> None:
     email, principal, codes = await enroll_admin(auth_db)
     assert len(codes) == 8
     async with auth_db.service() as service:
-        assert len(await service.roles(principal)) == 4
+        assert len(await service.roles(principal)) == 5
         assert {permission.code for permission in await service.permissions(principal)} == set(
             PermissionCode
         )
         with pytest.raises(MFAAlreadyConfigured):
             await service.start_mfa(principal, PASSWORD)
-        with pytest.raises(MFARequired):
-            await service.login(email, PASSWORD)
+        pair = await service.login(email, PASSWORD)
+        assert not pair.mfa_required
     mfa = (await auth_db.connection.execute(select(AuthMFA.__table__))).mappings().one()
     secret = decrypt(auth_db.settings, mfa["secret_ciphertext"])
     assert secret not in mfa["secret_ciphertext"]
-    code = pyotp.TOTP(secret).at(mfa["last_counter"] * 30)
     async with auth_db.service() as service:
-        with pytest.raises(AuthError):
-            await service.login(email, PASSWORD, code)
-        recovered = await service.login(email, PASSWORD, codes[0])
-        assert not recovered.mfa_required
-        with pytest.raises(AuthError):
-            await service.login(email, PASSWORD, codes[0])
+        pair = await service.login(email, PASSWORD)
+        principal = await service.authenticate(pair.access_token)
+        assert len(await service.roles(principal)) == 5
     hashes = set(await auth_db.connection.scalars(select(MFARecoveryCode.token_hash)))
     assert hashes == {token_hash(c) for c in codes}
 
 
-async def test_admin_role_changes_enforce_mfa_and_live_revocation(auth_db: AuthDatabase) -> None:
+async def test_admin_role_changes_preserve_permissions_and_live_revocation(
+    auth_db: AuthDatabase,
+) -> None:
     _, admin, _ = await enroll_admin(auth_db)
     email, user_id = await active(auth_db)
     async with auth_db.service() as service:
@@ -341,7 +382,8 @@ async def test_admin_role_changes_enforce_mfa_and_live_revocation(auth_db: AuthD
             await service.change_role(principal, user_id, "admin")
         assignment = await service.change_role(admin, user_id, "reporter")
         assert assignment.assigned_by == admin.user_id
-        assert (await service.me(principal)).mfa_required
+        assert not (await service.me(principal)).mfa_required
+        assert "reporting.propose" in (await service.me(principal)).permissions
         await service.change_role(admin, user_id, "reporter", revoke=True)
         assert not (await service.me(principal)).mfa_required
         # Revoking the administrator is immediately reflected on existing sessions.

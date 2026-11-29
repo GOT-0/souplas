@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import delete, exists, func, or_, select
+from sqlalchemy import delete, exists, func, select
 
 from souplas.domains.auth.service import AuthService, Principal
 from souplas.domains.identity.rbac import PermissionCode as P
@@ -70,10 +70,6 @@ class ReportingService:
                     User.id.in_(eligible),
                     User.status == UserStatus.ACTIVE,
                     User.deleted_at.is_(None),
-                    or_(
-                        User.email_verified_at.is_not(None),
-                        User.admin_approved_at.is_not(None),
-                    ),
                 )
                 .order_by(display_name, User.id)
                 .limit(limit)
@@ -235,7 +231,6 @@ class ReportingService:
             user is None
             or user.status != UserStatus.ACTIVE
             or user.deleted_at is not None
-            or (user.email_verified_at is None and user.admin_approved_at is None)
             or not await has_permission(self.session, user.id, P.REPORTING_WRITE_OWN)
         ):
             raise ReportingInvalid()
@@ -272,7 +267,10 @@ class ReportingService:
             await self.auth.authorize(principal, P.REPORTING_MANAGE)
             proposal = await self._proposal(proposal_id)
             self._version(proposal.version, data.expected_version)
-            if proposal.author_id == principal.user_id:
+            self_review = proposal.author_id == principal.user_id
+            if self_review and not await has_permission(
+                self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
+            ):
                 raise PermissionDenied()
             if proposal.status != ProposalStatus.SUBMITTED:
                 raise ReportingError()
@@ -300,6 +298,7 @@ class ReportingService:
                 "proposal." + proposal.status,
                 version=proposal.version,
                 reason=data.reason,
+                **({"super_admin_override": True} if self_review else {}),
             )
             await self.session.flush()
             return ProposalResponse.model_validate(proposal)
@@ -539,8 +538,11 @@ class ReportingService:
             await self.auth.authorize(principal, P.REPORTING_REVIEW)
             report = await self._report(report_id)
             assignment = await self._assignment(report.proposal_id)
-            if report.created_by == principal.user_id or (
+            self_review = report.created_by == principal.user_id or (
                 assignment is not None and assignment.reporter_id == principal.user_id
+            )
+            if self_review and not await has_permission(
+                self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
             ):
                 raise PermissionDenied()
             self._version(report.version, data.expected_version)
@@ -561,6 +563,7 @@ class ReportingService:
                 report_id=str(report.id),
                 version=report.version,
                 reason=data.reason,
+                **({"super_admin_override": True} if self_review else {}),
             )
             return await self._snapshot(principal, report)
 

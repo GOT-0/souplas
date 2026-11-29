@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -31,10 +32,11 @@ class Comment(TimestampMixin, Base):
     language: Mapped[str] = mapped_column(String(5))
     parent_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     parent_version: Mapped[int | None] = mapped_column()
-    author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    author_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    guest_hash: Mapped[str | None] = mapped_column(String(64))
     author_display_name: Mapped[str] = mapped_column(String(100))
     body: Mapped[str] = mapped_column(Text())
-    status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    status: Mapped[str] = mapped_column(String(20), default="approved", server_default="approved")
     version: Mapped[int] = mapped_column(default=1, server_default="1")
     moderation_reason: Mapped[str | None] = mapped_column(Text())
     moderated_by: Mapped[uuid.UUID | None] = mapped_column(
@@ -43,6 +45,7 @@ class Comment(TimestampMixin, Base):
     moderated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
+        CheckConstraint("(author_id IS NULL) <> (guest_hash IS NULL)", name="author_identity"),
         ForeignKeyConstraint(
             ["publication_id", "source_revision"],
             ["editorial_revisions.publication_id", "editorial_revisions.version"],
@@ -80,7 +83,7 @@ class Comment(TimestampMixin, Base):
         ),
         CheckConstraint(
             "(moderated_by IS NULL) = (moderated_at IS NULL) "
-            "AND (status NOT IN ('approved','rejected','hidden') OR moderated_by IS NOT NULL)",
+            "AND (status NOT IN ('rejected','hidden') OR moderated_by IS NOT NULL)",
             name="moderation_pair",
         ),
         CheckConstraint(
@@ -115,7 +118,8 @@ class CommentEvent(Base):
         ForeignKey("community_comments.id", ondelete="RESTRICT")
     )
     version: Mapped[int] = mapped_column()
-    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    guest_hash: Mapped[str | None] = mapped_column(String(64))
     action: Mapped[str] = mapped_column(String(40))
     details: Mapped[dict[str, Any]] = mapped_column(JSONB())
     occurred_at: Mapped[datetime] = mapped_column(
@@ -123,6 +127,7 @@ class CommentEvent(Base):
     )
 
     __table_args__ = (
+        CheckConstraint("(actor_id IS NULL) <> (guest_hash IS NULL)", name="actor_identity"),
         UniqueConstraint("comment_id", "version", name="uq_community_comment_events_version"),
         CheckConstraint("version > 0", name="version_positive"),
         CheckConstraint(
@@ -143,7 +148,10 @@ class CommentReport(TimestampMixin, Base):
         ForeignKey("community_comments.id", ondelete="RESTRICT")
     )
     comment_version: Mapped[int] = mapped_column()
-    reported_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    reported_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    guest_hash: Mapped[str | None] = mapped_column(String(64))
     category: Mapped[str] = mapped_column(String(20))
     reason: Mapped[str] = mapped_column(Text())
     status: Mapped[str] = mapped_column(String(20), default="open", server_default="open")
@@ -155,6 +163,10 @@ class CommentReport(TimestampMixin, Base):
     resolution_reason: Mapped[str | None] = mapped_column(Text())
 
     __table_args__ = (
+        CheckConstraint("(reported_by IS NULL) <> (guest_hash IS NULL)", name="reporter_identity"),
+        UniqueConstraint(
+            "comment_id", "comment_version", "guest_hash", name="uq_community_reports_guest_version"
+        ),
         ForeignKeyConstraint(
             ["comment_id", "comment_version"],
             ["community_comment_events.comment_id", "community_comment_events.version"],
@@ -193,7 +205,8 @@ class ReportEvent(Base):
         ForeignKey("community_reports.id", ondelete="RESTRICT")
     )
     version: Mapped[int] = mapped_column()
-    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    guest_hash: Mapped[str | None] = mapped_column(String(64))
     action: Mapped[str] = mapped_column(String(40))
     details: Mapped[dict[str, Any]] = mapped_column(JSONB())
     occurred_at: Mapped[datetime] = mapped_column(
@@ -201,10 +214,51 @@ class ReportEvent(Base):
     )
 
     __table_args__ = (
+        CheckConstraint("(actor_id IS NULL) <> (guest_hash IS NULL)", name="actor_identity"),
         UniqueConstraint("report_id", "version", name="uq_community_report_events_version"),
         CheckConstraint("version > 0", name="version_positive"),
         CheckConstraint(
             "action IN ('report.created','report.resolved','report.dismissed')", name="action"
         ),
         Index("ix_community_report_events_actor", "actor_id"),
+    )
+
+
+class PublicationLike(TimestampMixin, Base):
+    __tablename__ = "community_publication_likes"
+
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(
+            "editorial_publications.id",
+            ondelete="RESTRICT",
+            name="fk_community_likes_publication",
+        ),
+        primary_key=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT", name="fk_community_likes_user"),
+        primary_key=True,
+    )
+    active: Mapped[bool] = mapped_column(Boolean(), default=True, server_default=text("true"))
+
+    __table_args__ = (
+        Index(
+            "ix_community_publication_likes_active",
+            "publication_id",
+            postgresql_where=text("active"),
+        ),
+    )
+
+
+class GuestPublicationLike(TimestampMixin, Base):
+    __tablename__ = "community_guest_likes"
+
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("editorial_publications.id", ondelete="RESTRICT"), primary_key=True
+    )
+    guest_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    active: Mapped[bool] = mapped_column(Boolean(), default=True, server_default=text("true"))
+
+    __table_args__ = (
+        Index("ix_community_guest_likes_active", "publication_id", postgresql_where=text("active")),
     )

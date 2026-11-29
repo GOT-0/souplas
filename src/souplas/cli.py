@@ -12,6 +12,7 @@ from souplas.domains.auth.errors import AuthError
 from souplas.domains.auth.mail import send_pending_mail
 from souplas.domains.auth.service import AuthService
 from souplas.domains.newsletter.mail import send_newsletter_mail
+from souplas.mail_worker import run_worker
 from souplas.schemas.auth import RegisterInput
 
 
@@ -21,7 +22,18 @@ async def bootstrap(data: RegisterInput) -> None:
             await AuthService(session, get_settings()).bootstrap_admin(
                 str(data.email), data.password.get_secret_value(), data.display_name
             )
-        print("Administrateur cree. Configurer la MFA a la premiere connexion.")
+        print("Administrateur cree. Connectez-vous avec votre email et votre mot de passe.")
+    except AuthError as exc:
+        raise SystemExit(exc.message) from None
+    finally:
+        await engine.dispose()
+
+
+async def promote_super_admin(email: str, password: str) -> None:
+    try:
+        async with AsyncSessionFactory() as session:
+            await AuthService(session, get_settings()).bootstrap_super_admin(email, password)
+        print("Role super_admin attribue au compte administrateur existant.")
     except AuthError as exc:
         raise SystemExit(exc.message) from None
     finally:
@@ -52,15 +64,63 @@ async def purge_analytics() -> None:
         await engine.dispose()
 
 
+async def work_mail(limit: int, interval: float, once: bool) -> None:
+    try:
+        await run_worker(get_settings(), limit=limit, interval=interval, once=once)
+    except Exception as exc:
+        raise SystemExit(f"Worker indisponible ({type(exc).__name__}).") from None
+    finally:
+        await engine.dispose()
+
+
+def admin_registration(*, single_prompt: bool = False) -> RegisterInput:
+    email = input("Email du premier administrateur : ")
+    display_name = input("Nom affiche : ")
+    password = getpass.getpass("Mot de passe (12 a 128 caracteres) : ")
+    if not single_prompt:
+        confirmation = getpass.getpass("Confirmation : ")
+        if password != confirmation:
+            raise SystemExit("Les mots de passe ne correspondent pas.")
+    try:
+        return RegisterInput(email=email, display_name=display_name, password=SecretStr(password))
+    except ValidationError:
+        raise SystemExit("Email, nom ou longueur du mot de passe invalide.") from None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Operations locales SouPlas")
     parser.add_argument(
-        "command", choices=["create-admin", "send-mail", "send-newsletter", "purge-analytics"]
+        "command",
+        choices=[
+            "create-admin",
+            "promote-super-admin",
+            "send-mail",
+            "send-newsletter",
+            "mail-worker",
+            "purge-analytics",
+        ],
     )
     parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--interval", type=float, default=5)
+    parser.add_argument("--once", action="store_true")
+    parser.add_argument(
+        "--single-prompt",
+        action="store_true",
+        help="Saisir une seule fois le mot de passe masque du premier administrateur",
+    )
     args = parser.parse_args()
     if not 1 <= args.limit <= 1000:
         parser.error("--limit doit etre compris entre 1 et 1000.")
+    if not 1 <= args.interval <= 300:
+        parser.error("--interval doit etre compris entre 1 et 300 secondes.")
+    if args.single_prompt and args.command != "create-admin":
+        parser.error("--single-prompt est reserve a create-admin.")
+    if args.command == "mail-worker":
+        try:
+            asyncio.run(work_mail(args.limit, args.interval, args.once))
+        except KeyboardInterrupt:
+            pass
+        return
     if args.command == "purge-analytics":
         asyncio.run(purge_analytics())
         return
@@ -69,17 +129,12 @@ def main() -> None:
         return
     if not sys.stdin.isatty():
         raise SystemExit("Utiliser un terminal interactif pour la saisie masquee.")
-    email = input("Email du premier administrateur : ")
-    display_name = input("Nom affiche : ")
-    password = getpass.getpass("Mot de passe (12 a 128 caracteres) : ")
-    confirmation = getpass.getpass("Confirmation : ")
-    if password != confirmation:
-        raise SystemExit("Les mots de passe ne correspondent pas.")
-    try:
-        data = RegisterInput(email=email, display_name=display_name, password=SecretStr(password))
-    except ValidationError:
-        raise SystemExit("Email, nom ou longueur du mot de passe invalide.") from None
-    asyncio.run(bootstrap(data))
+    if args.command == "promote-super-admin":
+        email = input("Email du compte administrateur existant : ").strip()
+        password = getpass.getpass("Mot de passe actuel : ")
+        asyncio.run(promote_super_admin(email, password))
+        return
+    asyncio.run(bootstrap(admin_registration(single_prompt=args.single_prompt)))
 
 
 if __name__ == "__main__":

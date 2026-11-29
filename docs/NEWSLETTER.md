@@ -19,6 +19,12 @@ Le formulaire public Next.js enregistre deja les demandes et le consentement san
 necessiter SMTP. Tant que la configuration SMTP n'est pas faite, ces demandes
 restent `pending` et ne recoivent aucune campagne. La page admin peut consulter
 les demandes en attente via `GET /api/v1/newsletter/subscribers?status=pending`.
+L'interface `/redaction/administration/abonnements` permet aussi aux comptes
+autorisés de filtrer les abonnements par état et langue, de parcourir les pages
+et de consulter l'historique des consentements. Elle ne change aucun abonnement.
+Un abonnement est indépendant d'un compte utilisateur ; l'interface lecteur ne
+peut donc pas en déduire son état à partir de sa session. Le lien email de
+désabonnement reste le moyen de se retirer sans connexion.
 
 L'abonnement reste `pending` jusqu'a la confirmation du lien recu par email.
 Le lien expire apres 24 heures par defaut et n'est utilisable qu'une fois.
@@ -62,7 +68,17 @@ Une campagne `draft` est modifiable avec `expected_version`. Chaque modification
 produit un nouvel instantane dans l'audit. Seul un administrateur avec
 `newsletter.send` peut la mettre en file, et il doit etre different de toute
 personne ayant cree ou modifie son contenu. Un administrateur qui prepare sa propre
-campagne doit donc la faire valider par un autre administrateur.
+campagne doit donc la faire valider par un autre administrateur. Le `super_admin`
+peut mettre en file sa propre campagne ; l'evenement d'audit indique cette exception.
+
+L'interface `/redaction/newsletter` liste les campagnes et permet aux comptes
+autorisés de créer et modifier les brouillons. Le choix des articles publiés
+fonctionne par pages et conserve la sélection en changeant de page. La fiche
+d'une campagne montre son contenu, les nombres de messages par état et son
+historique. Le bouton de mise en file n'est présenté qu'aux comptes ayant
+`newsletter.send` qui n'ont pas créé cette campagne ; l'API contrôle aussi
+qu'ils n'ont pas modifié son contenu. La mise en file réserve les destinataires
+confirmés et le worker se charge de l'envoi. L'annulation exige un motif.
 
 Au moment de la mise en file, les versions d'articles sont controlees a nouveau.
 La campagne capture uniquement les abonnes confirmes de sa langue a cet instant.
@@ -100,8 +116,8 @@ Les parametres supplementaires sont :
 
 L'origine doit etre HTTP(S), sans chemin, identifiants, requete ou fragment.
 En production, choisir l'origine HTTPS de l'API exposee par le proxy.
-Les liens d'articles pointent actuellement vers l'API publique ; l'interface web
-de lecture fera partie de la prochaine phase frontend.
+Les liens d'articles dans les emails pointent actuellement vers l'API publique.
+L'interface web de lecture existe, mais ces liens ne la ciblent pas encore.
 
 Executer le processus pour les confirmations, emails de bienvenue et campagnes :
 
@@ -111,16 +127,19 @@ uv run python -m souplas.cli send-newsletter --limit 100
 
 Cette commande contacte reellement le fournisseur SMTP et les adresses inscrites.
 Elle ne doit etre lancee qu'apres configuration et verification de la campagne.
-Programmer son execution periodique avec le planificateur Windows, ou un processus
-de travail equivalent dans le deploiement. Sans execution de ce processus, les
-messages restent en attente. `send-mail` reste dedie aux emails d'authentification.
+Le worker commun `uv run python -m souplas.cli mail-worker` traite desormais les
+deux files en continu, y compris les reprises. Sans processus d'envoi, les messages
+restent en attente. `send-mail` reste dedie aux emails d'authentification.
+Voir [Emails transactionnels](EMAILS_TRANSACTIONNELS.md) pour Mailpit et les essais locaux.
 
 Les messages sont reserves par un bail de deux minutes. SMTP s'execute hors des
 transactions PostgreSQL ; plusieurs processus peuvent travailler sans traiter
 simultanement un bail valide. En cas d'erreur, le processus conserve uniquement le
 nom de la classe d'exception, jamais la reponse du fournisseur ou des identifiants.
-Les nouvelles tentatives sont espacees de 60, 120, 240 puis 480 secondes.
+Par defaut, les nouvelles tentatives sont espacees de 60, 120, 240 puis 480 secondes.
 Apres cinq tentatives, le message est marque `failed` et son contenu est efface.
+Ces bornes sont configurables par `MAIL_RETRY_SECONDS` et `MAIL_MAX_ATTEMPTS` ;
+le delai socket est configurable par `SMTP_TIMEOUT_SECONDS`.
 Un bail expire peut etre repris ; un ancien processus ne peut acquitter le nouveau bail.
 Les confirmations expirent avec leur lien, les autres messages apres sept jours.
 
@@ -135,7 +154,7 @@ restent conserves. Aucun email reel n'est envoye pendant les tests automatises.
 
 `newsletter.read` et `newsletter.write` sont attribues explicitement aux roles
 editor et admin. `newsletter.send` et `newsletter.subscribers.read` sont reserves
-a admin. La MFA, l'etat du compte et la revocation de session ou de role sont
+a admin. L'etat du compte et la revocation de session ou de role sont
 verifies a chaque operation privee. Seul admin peut consulter les adresses et
 l'historique des consentements. Les reponses HTTP utilisent `no-store`.
 

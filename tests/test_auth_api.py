@@ -1,11 +1,9 @@
 import uuid
 from collections.abc import AsyncIterator
-from urllib.parse import parse_qs, urlparse
 
-import pyotp
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from conftest import AuthDatabase
 from souplas.api.dependencies import get_auth_service
@@ -56,6 +54,37 @@ async def signup(client: AsyncClient, auth_db: AuthDatabase) -> str:
     return email
 
 
+async def test_http_new_reader_can_login_before_optional_email_verification(
+    client: AsyncClient,
+) -> None:
+    email = f"new-reader-{uuid.uuid4()}@example.org"
+    registered = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "display_name": "New Reader",
+            "password": PASSWORD,
+            "confirm_password": PASSWORD,
+        },
+    )
+    assert registered.status_code == 202
+    login = await client.post(
+        "/api/v1/auth/login", json={"email": email, "password": PASSWORD}
+    )
+    assert login.status_code == 200 and not login.json()["mfa_required"]
+    headers = {"Authorization": "Bearer " + login.json()["access_token"]}
+    me = (await client.get("/api/v1/auth/me", headers=headers)).json()
+    assert not me["email_verified"]
+    assert "publications.write" not in me["permissions"]
+    assert (await client.get("/api/v1/identity/users", headers=headers)).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/auth/login",
+            json={"email": email, "password": PASSWORD, "mfa_code": "123456"},
+        )
+    ).status_code == 422
+
+
 async def test_http_registration_login_me_refresh_logout(
     client: AsyncClient, auth_db: AuthDatabase
 ) -> None:
@@ -96,14 +125,14 @@ async def test_http_duplicates_unknown_email_and_bad_credentials_are_generic(
         "/api/v1/auth/forgot-password", json={"email": "missing@example.org"}
     )
     assert forgotten.status_code == 202 and forgotten.json() == first.json()
-    pending = await client.post(
+    registered_login = await client.post(
         "/api/v1/auth/login", json={"email": data["email"], "password": PASSWORD}
     )
     missing = await client.post(
         "/api/v1/auth/login", json={"email": "missing@example.org", "password": PASSWORD}
     )
-    assert pending.status_code == missing.status_code == 401
-    assert pending.json() == missing.json()
+    assert registered_login.status_code == 200
+    assert missing.status_code == 401
 
 
 async def test_http_validation_never_echoes_password_and_rejects_privilege_fields(
@@ -133,6 +162,31 @@ async def test_http_validation_never_echoes_password_and_rejects_privilege_field
     assert response.status_code == 422 and "short" not in response.text
 
 
+async def test_reader_password_confirmation_and_mail_status(
+    client: AsyncClient,
+) -> None:
+    email = f"reader-{uuid.uuid4()}@example.org"
+    data = {
+        "email": email,
+        "display_name": "Full reader name",
+        "password": PASSWORD,
+        "confirm_password": "different-password-1234",
+        "return_to": "/fr/articles/un-article",
+    }
+    mismatch = await client.post("/api/v1/auth/register", json=data)
+    assert mismatch.status_code == 422
+    assert PASSWORD not in mismatch.text
+    assert data["confirm_password"] not in mismatch.text
+    assert "Les mots de passe ne correspondent pas" in mismatch.text
+    data["confirm_password"] = PASSWORD
+    registered = await client.post("/api/v1/auth/register", json=data)
+    assert registered.status_code == 202
+    assert registered.json()["email_configured"] is False
+    forgotten = await client.post("/api/v1/auth/forgot-password", json={"email": email})
+    assert forgotten.status_code == 202
+    assert forgotten.json()["email_configured"] is False
+
+
 async def test_http_user_header_cannot_impersonate_and_no_public_bootstrap(
     client: AsyncClient,
 ) -> None:
@@ -142,7 +196,7 @@ async def test_http_user_header_cannot_impersonate_and_no_public_bootstrap(
     assert (await client.post("/api/v1/auth/create-admin", json={})).status_code == 404
 
 
-async def test_http_internal_mfa_and_protected_role_changes(
+async def test_http_admin_password_login_and_protected_role_changes(
     client: AsyncClient, auth_db: AuthDatabase
 ) -> None:
     admin_email = f"admin-{uuid.uuid4()}@example.org"
@@ -151,20 +205,8 @@ async def test_http_internal_mfa_and_protected_role_changes(
     login = await client.post(
         "/api/v1/auth/login", json={"email": admin_email, "password": PASSWORD}
     )
-    assert login.status_code == 200 and login.json()["mfa_required"]
+    assert login.status_code == 200 and not login.json()["mfa_required"]
     headers = {"Authorization": "Bearer " + login.json()["access_token"]}
-    assert (await client.get("/api/v1/identity/roles", headers=headers)).status_code == 403
-    setup = await client.post(
-        "/api/v1/auth/mfa/setup", headers=headers, json={"password": PASSWORD}
-    )
-    assert setup.status_code == 200
-    secret = parse_qs(urlparse(setup.json()["provisioning_uri"]).query)["secret"][0]
-    wrong = await client.post("/api/v1/auth/mfa/confirm", headers=headers, json={"code": "xxxxxx"})
-    assert wrong.status_code == 401
-    confirmed = await client.post(
-        "/api/v1/auth/mfa/confirm", headers=headers, json={"code": pyotp.TOTP(secret).now()}
-    )
-    assert confirmed.status_code == 200 and len(confirmed.json()["recovery_codes"]) == 8
     assert (await client.get("/api/v1/identity/roles", headers=headers)).status_code == 200
     assert (await client.get("/api/v1/identity/permissions", headers=headers)).status_code == 200
     reader_email = await signup(client, auth_db)
@@ -198,7 +240,8 @@ async def test_http_internal_mfa_and_protected_role_changes(
         "/api/v1/identity/users", headers=headers, params={"query": reader_email}
     )
     assert directory_after.json()[0]["roles"] == ["reader", "reporter"]
-    assert (await client.get("/api/v1/auth/me", headers=reader_headers)).json()["mfa_required"]
+    promoted = (await client.get("/api/v1/auth/me", headers=reader_headers)).json()
+    assert not promoted["mfa_required"] and "reporting.propose" in promoted["permissions"]
     revoked = await client.post(
         f"/api/v1/identity/users/{user_id}/roles/revoke",
         headers=headers,
@@ -207,7 +250,7 @@ async def test_http_internal_mfa_and_protected_role_changes(
     assert revoked.status_code == 200 and revoked.json()["revoked_at"] is not None
 
 
-async def test_admin_approval_enables_login_without_claiming_email_verified(
+async def test_admin_can_activate_existing_pending_account_without_email_verification(
     client: AsyncClient, auth_db: AuthDatabase
 ) -> None:
     email = f"pending-{uuid.uuid4()}@example.org"
@@ -219,6 +262,9 @@ async def test_admin_approval_enables_login_without_claiming_email_verified(
         json={"email": email, "password": PASSWORD, "display_name": "Pending reader"},
     )
     assert registered.status_code == 202
+    await auth_db.connection.execute(
+        update(User).where(User.email == email).values(status="pending")
+    )
     pending_login = await client.post(
         "/api/v1/auth/login", json={"email": email, "password": PASSWORD}
     )
@@ -230,16 +276,7 @@ async def test_admin_approval_enables_login_without_claiming_email_verified(
     headers = {"Authorization": "Bearer " + admin_login.json()["access_token"]}
     admin_id = (await client.get("/api/v1/auth/me", headers=headers)).json()["id"]
     directory_before = await client.get("/api/v1/identity/users", headers=headers)
-    assert directory_before.status_code == 403  # Internal accounts require MFA.
-    setup = await client.post(
-        "/api/v1/auth/mfa/setup", headers=headers, json={"password": PASSWORD}
-    )
-    secret = parse_qs(urlparse(setup.json()["provisioning_uri"]).query)["secret"][0]
-    assert (
-        await client.post(
-            "/api/v1/auth/mfa/confirm", headers=headers, json={"code": pyotp.TOTP(secret).now()}
-        )
-    ).status_code == 200
+    assert directory_before.status_code == 200
     directory = await client.get("/api/v1/identity/users", headers=headers, params={"query": email})
     target = directory.json()[0]
     assert target["status"] == "pending" and not target["email_verified"]

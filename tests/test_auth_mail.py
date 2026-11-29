@@ -1,8 +1,10 @@
+import asyncio
 import smtplib
-from unittest.mock import MagicMock
+from datetime import timedelta
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import select, update
 
 from conftest import AuthDatabase
@@ -10,6 +12,168 @@ from souplas.core.config import Settings
 from souplas.domains.auth import mail
 from souplas.domains.auth.security import utcnow
 from souplas.models.auth import AuthMail
+
+
+def test_plain_smtp_only_for_local_capture_and_timeout_is_configurable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    smtp = MagicMock()
+    smtp.__enter__.return_value = smtp
+    factory = MagicMock(return_value=smtp)
+    monkeypatch.setattr(mail.smtplib, "SMTP", factory)
+    settings = Settings(
+        smtp_host="localhost",
+        smtp_from="capture@example.org",
+        smtp_security="none",
+        smtp_username=None,
+        smtp_password=None,
+        smtp_timeout_seconds=3,
+    )
+    mail.deliver_smtp(
+        settings, {"recipient": "reader@example.org", "subject": "Test", "body": "Test"}
+    )
+    smtp.starttls.assert_not_called()
+    smtp.login.assert_not_called()
+    assert factory.call_args.kwargs["timeout"] == 3
+    with pytest.raises(ValidationError):
+        Settings(app_env="production", smtp_security="none")
+    with pytest.raises(ValidationError):
+        Settings(smtp_security="none", smtp_host="smtp.example.org")
+    with pytest.raises(ValidationError):
+        Settings(smtp_security="none", smtp_username="reader", smtp_password="secret")
+    with pytest.raises(ValidationError):
+        Settings(smtp_username="reader", smtp_password=None)
+
+
+def smtp_settings(db: AuthDatabase) -> Settings:
+    return db.settings.model_copy(
+        update={"smtp_host": "smtp.example.org", "smtp_from": "no-reply@example.org"}
+    )
+
+
+async def test_auth_retries_are_delayed_bounded_and_errors_redacted(
+    auth_db: AuthDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async with auth_db.service() as service:
+        await service.register("reader@example.org", "Example password 1234", "Reader")
+    token = await auth_db.latest_token()
+    delivery = MagicMock(side_effect=TimeoutError("secret-provider-response:" + token))
+    monkeypatch.setattr(mail, "deliver_smtp", delivery)
+    now = utcnow()
+    settings = smtp_settings(auth_db).model_copy(update={"mail_max_attempts": 3})
+    for attempt in range(1, 4):
+        assert (
+            await mail.send_pending_mail(
+                settings, auth_db.factory, clock=lambda current=now: current
+            )
+            == 0
+        )
+        row = (await auth_db.connection.execute(select(AuthMail.__table__))).mappings().one()
+        assert row["attempts"] == attempt and row["last_error"] == "TimeoutError"
+        assert (
+            await mail.send_pending_mail(
+                settings, auth_db.factory, clock=lambda current=now: current
+            )
+            == 0
+        )
+        if attempt < 3:
+            assert row["next_attempt_at"] == now + timedelta(seconds=60 * 2 ** (attempt - 1))
+            now = row["next_attempt_at"]
+        else:
+            assert row["discarded_at"] and row["payload_ciphertext"] is None
+    assert delivery.call_count == 3
+    assert len({call.args[1]["message_id"] for call in delivery.call_args_list}) == 1
+    captured = capsys.readouterr()
+    assert token not in captured.out + captured.err + caplog.text
+    assert "secret-provider-response" not in captured.out + captured.err + caplog.text
+
+
+@pytest.mark.parametrize("consume", [False, True])
+async def test_obsolete_auth_tokens_are_not_delivered(
+    auth_db: AuthDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    consume: bool,
+) -> None:
+    async with auth_db.service() as service:
+        await service.register("reader@example.org", "Example password 1234", "Reader")
+        old = await auth_db.latest_token()
+        if consume:
+            await service.verify_email(old)
+        else:
+            await service.request_action("reader@example.org", "verify_email")
+    delivered = []
+    monkeypatch.setattr(mail, "deliver_smtp", lambda settings, payload: delivered.append(payload))
+    assert await mail.send_pending_mail(smtp_settings(auth_db), auth_db.factory) == (
+        0 if consume else 1
+    )
+    assert all(old not in payload["body"] for payload in delivered)
+
+
+async def test_auth_crashes_exhaust_retry_budget(
+    auth_db: AuthDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with auth_db.service() as service:
+        await service.register("reader@example.org", "Example password 1234", "Reader")
+    monkeypatch.setattr(mail.asyncio, "to_thread", AsyncMock(side_effect=asyncio.CancelledError))
+    now = utcnow()
+    for _ in range(5):
+        with pytest.raises(asyncio.CancelledError):
+            await mail.send_pending_mail(
+                smtp_settings(auth_db), auth_db.factory, clock=lambda current=now: current
+            )
+        now += timedelta(minutes=3)
+    assert (
+        await mail.send_pending_mail(smtp_settings(auth_db), auth_db.factory, clock=lambda: now)
+        == 0
+    )
+    row = (await auth_db.connection.execute(select(AuthMail.__table__))).mappings().one()
+    assert row["attempts"] == 5 and row["last_error"] == "attempt_limit"
+    assert row["payload_ciphertext"] is None
+
+
+async def test_auth_stale_worker_cannot_acknowledge_reclaimed_delivery(
+    auth_db: AuthDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with auth_db.service() as service:
+        await service.register("reader@example.org", "Example password 1234", "Reader")
+    now = utcnow()
+
+    async def reclaim(*args: object) -> None:
+        monkeypatch.setattr(
+            mail.asyncio, "to_thread", AsyncMock(side_effect=asyncio.CancelledError)
+        )
+        with pytest.raises(asyncio.CancelledError):
+            await mail.send_pending_mail(
+                smtp_settings(auth_db), auth_db.factory, clock=lambda: now + timedelta(minutes=3)
+            )
+
+    monkeypatch.setattr(mail.asyncio, "to_thread", reclaim)
+    assert (
+        await mail.send_pending_mail(smtp_settings(auth_db), auth_db.factory, clock=lambda: now)
+        == 0
+    )
+    row = (await auth_db.connection.execute(select(AuthMail.__table__))).mappings().one()
+    assert row["attempts"] == 2 and row["delivered_at"] is None
+    assert row["lease_id"] is not None
+
+
+async def test_pre_migration_pending_mail_remains_deliverable(
+    auth_db: AuthDatabase, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with auth_db.service() as service:
+        await service.register("reader@example.org", "Example password 1234", "Reader")
+    await auth_db.connection.execute(update(AuthMail).values(action_token_id=None))
+    delivered = MagicMock()
+    monkeypatch.setattr(mail, "deliver_smtp", delivered)
+    assert await mail.send_pending_mail(smtp_settings(auth_db), auth_db.factory) == 1
+    delivered.assert_called_once()
+    row = (await auth_db.connection.execute(select(AuthMail.__table__))).mappings().one()
+    assert row["delivered_at"] is not None and row["discarded_at"] is None
 
 
 def test_smtp_uses_starttls_and_sends_without_logging(monkeypatch: pytest.MonkeyPatch) -> None:

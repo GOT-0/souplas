@@ -36,6 +36,13 @@ class AuthDatabase:
     factory: async_sessionmaker[AsyncSession]
     settings: Settings
 
+    async def grant_super_admin(self, user_id: uuid.UUID) -> None:
+        role_id = await self.connection.scalar(select(Role.id).where(Role.code == "super_admin"))
+        assert role_id is not None
+        await self.connection.execute(
+            UserRole.__table__.insert().values(user_id=user_id, role_id=role_id)
+        )
+
     @asynccontextmanager
     async def service(self) -> AsyncIterator[AuthService]:
         async with self.factory() as session:
@@ -47,7 +54,7 @@ class AuthDatabase:
         )
         assert payload is not None
         body = json.loads(decrypt(self.settings, payload))["body"]
-        return str(body.splitlines()[1])
+        return str(body.splitlines()[1].split("#token=", 1)[1])
 
 
 @dataclass

@@ -1,16 +1,11 @@
 import 'server-only'
 
-import { redirect } from 'next/navigation'
-import { ApiError, has, protectedApi, type Me } from './private-api'
+import { has, protectedApi, type Me } from './private-api'
 
-const editorialPermissions = ['reporting.propose', 'reporting.read_all', 'publications.read', 'media.upload', 'roles.assign', 'users.read', 'comments.moderate', 'analytics.read', 'audit.read']
+const editorialPermissions = ['reporting.propose', 'reporting.read_all', 'publications.read', 'media.upload', 'roles.assign', 'users.read', 'comments.moderate', 'analytics.read', 'audit.read', 'newsletter.read', 'newsletter.subscribers.read', 'advertising.read']
 
-export async function requireMe(): Promise<Me> {
-  try { return await protectedApi<Me>('/auth/me') }
-  catch (error) {
-    if (error instanceof ApiError && error.status === 401) redirect('/session/refresh?next=/redaction')
-    throw error
-  }
+export async function requireMe(returnTo?: '/compte/commentaires' | '/redaction' | `/redaction/${string}`): Promise<Me> {
+  return protectedApi<Me>('/auth/me', {}, returnTo)
 }
 
 export function canEnter(me: Me): boolean { return editorialPermissions.some(permission => has(me, permission)) }

@@ -106,7 +106,6 @@ class NewsletterCampaign(TimestampMixin, Base):
         CheckConstraint("version > 0 AND recipient_count >= 0", name="version_positive"),
         CheckConstraint("(queued_by IS NULL) = (queued_at IS NULL)", name="queue_pair"),
         CheckConstraint("status <> 'queued' OR queued_by IS NOT NULL", name="queue_actor"),
-        CheckConstraint("queued_by IS NULL OR queued_by <> created_by", name="independent_release"),
         Index("ix_newsletter_campaigns_creator", "created_by"),
         Index("ix_newsletter_campaigns_queue_actor", "queued_by"),
         Index("ix_newsletter_campaigns_created", "created_at", "id"),

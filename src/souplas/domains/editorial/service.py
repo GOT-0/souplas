@@ -16,10 +16,11 @@ from souplas.domains.editorial.errors import (
     EditorialVersionConflict,
 )
 from souplas.domains.identity.rbac import PermissionCode as P
-from souplas.domains.identity.rbac import PermissionDenied
+from souplas.domains.identity.rbac import PermissionDenied, has_permission
 from souplas.domains.media.errors import MediaError
 from souplas.domains.media.service import MediaService
 from souplas.models.editorial import (
+    Country,
     LiveTranslation,
     Publication,
     PublicationEvent,
@@ -40,6 +41,7 @@ from souplas.schemas.editorial import (
     PublicationStatus,
     PublicationSummary,
     RevisionResponse,
+    TaxonomyUpdate,
     TranslationCreate,
     TranslationResponse,
     TranslationUpdate,
@@ -116,6 +118,14 @@ class EditorialService:
             source_report_version=publication.source_report_version,
             created_by=publication.created_by,
             original_language=publication.original_language,
+            geographic_scope=publication.geographic_scope,
+            category=publication.category,
+            topics=publication.topics,
+            country_code=publication.country_code,
+            department_code=publication.department_code,
+            locality=publication.locality,
+            legacy_category=publication.legacy_category,
+            geography_needs_review=publication.geography_needs_review,
             status=publication.status,
             version=publication.version,
             created_at=publication.created_at,
@@ -330,7 +340,19 @@ class EditorialService:
                 source_report_version=report.version,
                 created_by=principal.user_id,
                 original_language=data.language,
+                geographic_scope=data.geographic_scope,
+                category=data.category,
+                topics=data.topics,
+                country_code="HT"
+                if data.geographic_scope in ("regional", "national")
+                else data.country_code,
+                department_code=data.department_code,
+                locality=data.locality,
             )
+            if publication.country_code and not await self.session.scalar(
+                select(Country.code).where(Country.code == publication.country_code)
+            ):
+                raise EditorialError()
             self.session.add(publication)
             await self.session.flush()
             await self._insert_translation(
@@ -347,6 +369,30 @@ class EditorialService:
                 principal, publication, "publication.created", language=data.language
             )
 
+    async def update_taxonomy(
+        self, principal: Principal, publication_id: uuid.UUID, data: TaxonomyUpdate
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_WRITE):
+            publication = await self._publication(publication_id)
+            self._mutable(publication, data.expected_version)
+            publication.geographic_scope = data.geographic_scope
+            publication.category = data.category
+            publication.topics = [str(topic) for topic in data.topics]
+            publication.country_code = (
+                "HT" if data.geographic_scope in ("regional", "national") else data.country_code
+            )
+            publication.department_code = data.department_code
+            publication.locality = data.locality
+            publication.legacy_category = None
+            publication.geography_needs_review = False
+            if publication.country_code and not await self.session.scalar(
+                select(Country.code).where(Country.code == publication.country_code)
+            ):
+                raise EditorialError()
+            publication.version += 1
+            self._edited(publication)
+            return await self._record(principal, publication, "taxonomy.updated")
+
     async def get(self, principal: Principal, publication_id: uuid.UUID) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_READ):
             return await self._response(await self._publication(publication_id))
@@ -359,11 +405,28 @@ class EditorialService:
         limit: int,
         offset: int,
         status: PublicationStatus | None = None,
+        geographic_scope: str | None = None,
+        category: str | None = None,
+        department_code: str | None = None,
+        country_code: str | None = None,
+        geography_needs_review: bool | None = None,
     ) -> list[PublicationSummary]:
         async with self._transaction(principal, P.PUBLICATIONS_READ):
             query = select(Publication)
             if status is not None:
                 query = query.where(Publication.status == status)
+            if geographic_scope is not None:
+                query = query.where(Publication.geographic_scope == geographic_scope)
+            if category is not None:
+                query = query.where(Publication.category == category)
+            if department_code is not None:
+                query = query.where(Publication.department_code == department_code)
+            if country_code is not None:
+                query = query.where(Publication.country_code == country_code)
+            if geography_needs_review is not None:
+                query = query.where(
+                    Publication.geography_needs_review == geography_needs_review
+                )
             if language is not None:
                 query = query.where(
                     exists().where(
@@ -409,6 +472,14 @@ class EditorialService:
                     source_report_version=publication.source_report_version,
                     created_by=publication.created_by,
                     original_language=publication.original_language,
+                    geographic_scope=publication.geographic_scope,
+                    category=publication.category,
+                    topics=publication.topics,
+                    country_code=publication.country_code,
+                    department_code=publication.department_code,
+                    locality=publication.locality,
+                    legacy_category=publication.legacy_category,
+                    geography_needs_review=publication.geography_needs_review,
                     status=publication.status,
                     version=publication.version,
                     created_at=publication.created_at,
@@ -551,6 +622,29 @@ class EditorialService:
             )
             return [EventResponse.model_validate(row) for row in rows]
 
+    @staticmethod
+    def _restore_taxonomy(publication: Publication, previous: PublicationResponse) -> None:
+        publication.geographic_scope = previous.geographic_scope
+        legacy_category = previous.legacy_category
+        category = previous.category
+        if category in ("vie-locale", "institutions"):
+            legacy_category, category = category, None
+        publication.category = category
+        publication.topics = [str(topic) for topic in previous.topics]
+        publication.country_code = (
+            "HT"
+            if previous.geographic_scope in ("regional", "national")
+            else previous.country_code
+        )
+        publication.department_code = previous.department_code
+        publication.locality = previous.locality
+        publication.legacy_category = legacy_category
+        publication.geography_needs_review = (
+            previous.geography_needs_review
+            or (previous.geographic_scope == "regional" and previous.department_code is None)
+            or (previous.geographic_scope is not None and category is None)
+        )
+
     async def restore(
         self, principal: Principal, publication_id: uuid.UUID, data: PublicationRestore
     ) -> PublicationResponse:
@@ -569,6 +663,7 @@ class EditorialService:
             if revision is None:
                 raise EditorialNotFound()
             previous = PublicationResponse.model_validate(revision.snapshot)
+            self._restore_taxonomy(publication, previous)
             for media_id in sorted({media.media_id for media in previous.media}):
                 await self._active_media(principal, media_id)
             await self.session.execute(
@@ -626,6 +721,8 @@ class EditorialService:
             self._mutable(publication, expected_version)
             if not await self._translations(publication.id):
                 raise EditorialError()
+            if publication.geography_needs_review or publication.category is None:
+                raise EditorialError()
             publication.status = "submitted"
             publication.submitted_by = principal.user_id
             publication.approved_by = None
@@ -660,9 +757,12 @@ class EditorialService:
                 )
                 .limit(1)
             )
-            if (
+            self_review = (
                 principal.user_id in (publication.created_by, publication.submitted_by)
                 or contributor is not None
+            )
+            if self_review and not await has_permission(
+                self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
             ):
                 raise PermissionDenied()
             if data.decision == "request_changes" and data.reason is None:
@@ -671,7 +771,11 @@ class EditorialService:
             publication.approved_by = principal.user_id if data.decision == "approve" else None
             publication.version += 1
             return await self._record(
-                principal, publication, "publication." + publication.status, reason=data.reason
+                principal,
+                publication,
+                "publication." + publication.status,
+                reason=data.reason,
+                **({"super_admin_override": True} if self_review else {}),
             )
 
     async def publish(

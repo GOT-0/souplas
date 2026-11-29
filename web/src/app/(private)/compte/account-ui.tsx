@@ -3,6 +3,8 @@ import Link from 'next/link'
 export async function AccountNotice({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams
   if (params.erreur) return <p className="form-notice form-notice--error" role="alert">{String(params.erreur)}</p>
+  if (params.inscription) return <p className="form-notice" role="status">Si le compte vient d’être créé, vous pouvez vous connecter avec votre adresse email et votre mot de passe.</p>
+  if (params.smtp === '0') return <p className="form-notice form-notice--error" role="alert">Le service email n’est pas encore configuré. Le lien ne peut pas être envoyé pour le moment. Réessayez après la configuration SMTP.</p>
   if (params.envoye) return <p className="form-notice" role="status">Si la demande est applicable, un email sera envoyé. Vérifiez aussi les courriers indésirables.</p>
   if (params.verification) return <p className="form-notice" role="status">Adresse vérifiée. Vous pouvez vous connecter.</p>
   if (params.reinitialise) return <p className="form-notice" role="status">Mot de passe réinitialisé. Connectez-vous.</p>

@@ -9,7 +9,7 @@ from sqlalchemy import delete, func, select, update
 from souplas.domains.auth.security import decrypt, encrypt
 from souplas.domains.auth.service import AuthService, Principal
 from souplas.domains.identity.rbac import PermissionCode as P
-from souplas.domains.identity.rbac import PermissionDenied
+from souplas.domains.identity.rbac import PermissionDenied, has_permission
 from souplas.domains.newsletter.errors import (
     NewsletterError,
     NewsletterNotFound,
@@ -90,8 +90,15 @@ class NewsletterService:
         campaign: NewsletterCampaign,
         action: str,
         reason: str | None = None,
+        super_admin_override: bool = False,
     ) -> CampaignResponse:
         response = await self._response(campaign)
+        details: dict[str, object] = {
+            "snapshot": response.model_dump(mode="json"),
+            "reason": reason,
+        }
+        if super_admin_override:
+            details["super_admin_override"] = True
         self.session.add(
             NewsletterCampaignEvent(
                 campaign_id=campaign.id,
@@ -99,7 +106,7 @@ class NewsletterService:
                 version=campaign.version,
                 action=action,
                 occurred_at=self.auth.clock(),
-                details={"snapshot": response.model_dump(mode="json"), "reason": reason},
+                details=details,
             )
         )
         await self.session.flush()
@@ -212,7 +219,10 @@ class NewsletterService:
                 )
                 .limit(1)
             )
-            if contributor is not None:
+            self_review = contributor is not None
+            if self_review and not await has_permission(
+                self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
+            ):
                 raise PermissionDenied()
             articles = await self._articles(campaign_id)
             live = await self._live([a.publication_id for a in articles], campaign.language)
@@ -274,7 +284,12 @@ class NewsletterService:
                 now,
             )
             campaign.recipient_count, campaign.version = len(recipients), campaign.version + 1
-            return await self._record(principal, campaign, "campaign.queued")
+            return await self._record(
+                principal,
+                campaign,
+                "campaign.queued",
+                super_admin_override=self_review,
+            )
 
     async def cancel(
         self, principal: Principal, campaign_id: uuid.UUID, data: CampaignCancel

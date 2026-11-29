@@ -54,9 +54,6 @@ class Advertisement(TimestampMixin, Base):
             "AND (status NOT IN ('active','paused') OR activated_by IS NOT NULL)",
             name="activation_pair",
         ),
-        CheckConstraint(
-            "activated_by IS NULL OR activated_by <> created_by", name="independent_activation"
-        ),
         Index("ix_advertising_campaigns_creator", "created_by"),
         Index("ix_advertising_campaigns_activator", "activated_by"),
         Index("ix_advertising_campaigns_media", "media_id"),

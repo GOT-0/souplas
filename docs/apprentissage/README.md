@@ -1,6 +1,9 @@
 # Comprendre SouPlas et savoir y travailler
 
 Ce parcours part du projet actuel, au niveau de la migration `0010_operations`.
+Depuis cet etat de reference, `0011_manual_account_activation` ajoute l'activation
+manuelle et `0012_auth_mail_delivery` fiabilise la file d'authentification.
+Pour les parcours email actuels, lire [Emails transactionnels](../EMAILS_TRANSACTIONNELS.md).
 Son objectif est de vous permettre de trouver un comportement dans les fichiers,
 d'expliquer son execution et de comprendre les donnees qu'il lit ou modifie.
 

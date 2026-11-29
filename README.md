@@ -37,9 +37,23 @@ docker compose up --build
 
 Documentation interactive : <http://127.0.0.1:8000/docs>
 
-Le premier lot du site public se trouve dans `web/` : accueil multilingue,
-lecture des articles publies, medias et commentaires approuves. Voir
+Pour les emails lecteur, le worker SMTP et la boite de capture locale Mailpit,
+voir [Emails transactionnels](docs/EMAILS_TRANSACTIONNELS.md).
+
+Le site public se trouve dans `web/` : accueil multilingue, lecture des
+articles publies, medias, commentaires approuves, reponses et signalements.
+Le bouton « Connexion » du menu ouvre `/compte/connexion`. La lecture des
+commentaires reste libre sous les articles publies.
+Les comptes lecteurs suivent leurs commentaires dans `/compte/commentaires`. Voir
 [pages publiques](docs/PAGES_PUBLIQUES.md) pour les routes et son demarrage.
+Les administrateurs suivent les abonnements newsletter dans
+`/redaction/administration/abonnements`.
+La rédaction prépare et suit les campagnes dans `/redaction/newsletter` ; seul
+un administrateur indépendant peut les mettre en file pour le worker SMTP.
+Le `super_admin` peut valider sa propre campagne, avec une trace d'audit.
+Les annonces et leur validation se gèrent dans
+`/redaction/publicite` ; les mesures par jour sont dans
+`/redaction/administration/statistiques`.
 
 La base Docker est publiee uniquement sur `127.0.0.1:5433` afin de cohabiter
 avec une installation PostgreSQL Windows sur le port 5432. `DATABASE_URL`
@@ -105,21 +119,25 @@ revocation sont documentes dans [docs/RBAC.md](docs/RBAC.md).
 
 L'authentification est ajoutee par `0003_authentication`. Pour creer le premier
 administrateur avec une saisie masquee, executer `uv run python -m souplas.cli create-admin`.
+Pour promouvoir cet administrateur existant au role `super_admin` apres les migrations
+`0016_super_admin` et `0017_super_admin_reviews`, executer
+`uv run python -m souplas.cli promote-super-admin`.
 Configurer les parametres `SMTP_*` dans `.env` pour les emails de verification
-et de reinitialisation. Les parcours, la MFA et les routes protegees sont decrits
+facultative et de reinitialisation. Les parcours et les routes protegees sont decrits
 dans [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 
 Le module reporters et rapports est ajoute par `0004_reporters_reports` : sujets,
-affectations, sources, versions et journal proteges par RBAC et MFA. Le parcours
+affectations, sources, versions et journal proteges par RBAC. Le parcours
 et les routes `/api/v1/reporting` sont decrits dans [docs/REPORTING.md](docs/REPORTING.md).
 
 Les publications multilingues et leurs revisions sont ajoutees par
 `0005_publications_revisions`. Les brouillons fr/ht/en, leurs slugs, l'historique
-et la restauration sont accessibles via `/api/v1/editorial` avec RBAC et MFA.
+et la restauration sont accessibles via `/api/v1/editorial` avec RBAC.
 Voir [docs/EDITORIAL.md](docs/EDITORIAL.md).
 
-`0006_editorial_workflow` ajoute la soumission, la relecture independante,
-l'approbation, la mise en ligne, la reouverture et le retrait. Les articles en
+`0006_editorial_workflow` ajoute la soumission, la relecture independante
+(ou personnelle et auditee pour `super_admin`), l'approbation, la mise en ligne,
+la reouverture et le retrait. Les articles en
 ligne sont consultables sans session via `/api/v1/publications`, a partir de
 l'instantane approuve uniquement. L'historique et les brouillons restent prives.
 `0007_media` ajoute une bibliotheque privee JPEG/PNG/WebP, les credits, les textes
@@ -132,7 +150,8 @@ privees sous `/api/v1/community` sont decrites dans
 [docs/COMMUNITY.md](docs/COMMUNITY.md).
 `0009_newsletter` ajoute les abonnements confirmes par email, le desabonnement,
 les campagnes par langue et la file SMTP chiffree. Les campagnes ne reprennent
-que des articles publies et leur envoi exige une validation independante.
+que des articles publies et leur envoi exige une validation independante, sauf pour
+le role `super_admin`, dont la validation personnelle est auditee.
 Configuration, processus d'envoi et routes : [docs/NEWSLETTER.md](docs/NEWSLETTER.md).
 `0010_operations` ajoute les annonces programmees, les compteurs de vues,
 impressions et clics ainsi que la consultation unifiee des historiques.

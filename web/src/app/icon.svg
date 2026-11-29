@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SouPlas">
+  <rect width="64" height="64" rx="12" fill="#fff"/>
+  <path d="M11 46V18h16v5H17v6h9v5h-9v12zM40 18h12c7 0 11 4 11 10s-4 10-11 10h-6v8h-6zm6 5v10h6c3 0 5-2 5-5s-2-5-5-5z" fill="#171717"/>
+  <circle cx="33" cy="33" r="5" fill="#bd0717"/>
+</svg>

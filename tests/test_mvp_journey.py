@@ -1,9 +1,7 @@
 import secrets
 import uuid
 from collections.abc import AsyncIterator
-from urllib.parse import parse_qs, urlparse
 
-import pyotp
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -50,28 +48,18 @@ async def client(
 
 
 async def login(
-    client: AsyncClient, email: str, password: str, *, internal: bool
+    client: AsyncClient, email: str, password: str
 ) -> dict[str, str]:
     response = await client.post(
         "/api/v1/auth/login", json={"email": email, "password": password}
     )
     assert response.status_code == 200
+    assert not response.json()["mfa_required"]
     headers = {"Authorization": "Bearer " + response.json()["access_token"]}
-    if internal:
-        assert response.json()["mfa_required"]
-        setup = await client.post(
-            "/api/v1/auth/mfa/setup", headers=headers, json={"password": password}
-        )
-        assert setup.status_code == 200
-        secret = parse_qs(urlparse(setup.json()["provisioning_uri"]).query)["secret"][0]
-        confirmed = await client.post(
-            "/api/v1/auth/mfa/confirm", headers=headers, json={"code": pyotp.TOTP(secret).now()}
-        )
-        assert confirmed.status_code == 200
     return headers
 
 
-async def register_and_approve(
+async def register_and_assign_role(
     client: AsyncClient,
     admin_headers: dict[str, str],
     email: str,
@@ -86,16 +74,13 @@ async def register_and_approve(
     assert registered.status_code == 202
     assert (
         await client.post("/api/v1/auth/login", json={"email": email, "password": password})
-    ).status_code == 401
+    ).status_code == 200
     directory = await client.get(
         "/api/v1/identity/users", headers=admin_headers, params={"query": email}
     )
     assert directory.status_code == 200 and len(directory.json()) == 1
     user = directory.json()[0]
-    assert user["status"] == "pending"
-    assert (
-        await client.post(f"/api/v1/identity/users/{user['id']}/activate", headers=admin_headers)
-    ).status_code == 204
+    assert user["status"] == "active" and user["roles"] == ["reader"]
     if role:
         assigned = await client.post(
             f"/api/v1/identity/users/{user['id']}/roles",
@@ -107,27 +92,27 @@ async def register_and_approve(
         "/api/v1/identity/users", headers=admin_headers, params={"query": email}
     )
     assert approved.status_code == 200
-    assert approved.json()[0]["admin_approved"]
+    assert not approved.json()[0]["admin_approved"]
     assert not approved.json()[0]["email_verified"]
-    return user["id"], await login(client, email, password, internal=role is not None)
+    return user["id"], await login(client, email, password)
 
 
-async def test_account_to_publication_and_moderated_reader_comment(
+async def test_account_to_publication_and_immediate_reader_comment(
     client: AsyncClient, auth_db: AuthDatabase
 ) -> None:
     password = secrets.token_urlsafe(24)
     admin_email = f"journey-admin-{uuid.uuid4()}@example.org"
     async with auth_db.service() as service:
         await service.bootstrap_admin(admin_email, password, "Journey admin")
-    admin = await login(client, admin_email, password, internal=True)
+    admin = await login(client, admin_email, password)
 
-    reporter_id, reporter = await register_and_approve(
+    reporter_id, reporter = await register_and_assign_role(
         client, admin, f"journey-reporter-{uuid.uuid4()}@example.org", password, role="reporter"
     )
-    _, editor = await register_and_approve(
+    _, editor = await register_and_assign_role(
         client, admin, f"journey-editor-{uuid.uuid4()}@example.org", password, role="editor"
     )
-    _, reader = await register_and_approve(
+    _, reader = await register_and_assign_role(
         client, admin, f"journey-reader-{uuid.uuid4()}@example.org", password
     )
 
@@ -195,6 +180,8 @@ async def test_account_to_publication_and_moderated_reader_comment(
             "title": "Enquete sur l'eau",
             "excerpt": "Le rapport publie",
             "body": "Contenu public verifie",
+            "geographic_scope": "national",
+            "category": "societe",
         },
     )
     assert article.status_code == 201
@@ -222,6 +209,7 @@ async def test_account_to_publication_and_moderated_reader_comment(
     public_article = await client.get(public_url)
     assert public_article.status_code == 200
     assert public_article.json()["body"] == "Contenu public verifie"
+    assert public_article.json()["country_code"] == "HT"
     assert "Source confidentielle" not in public_article.text
     assert (await client.get("/api/v1/reporting/reports", headers=reader)).status_code == 403
 
@@ -231,14 +219,7 @@ async def test_account_to_publication_and_moderated_reader_comment(
         headers=reader,
         json={"language": "fr", "body": "Merci pour ce reportage."},
     )
-    assert comment.status_code == 201 and comment.json()["status"] == "pending"
-    assert (await client.get(comments_url)).json() == []
-    approved_comment = await client.post(
-        f"/api/v1/community/moderation/comments/{comment.json()['id']}",
-        headers=admin,
-        json={"expected_version": comment.json()["version"], "decision": "approve"},
-    )
-    assert approved_comment.status_code == 200
+    assert comment.status_code == 201 and comment.json()["status"] == "approved"
     visible = await client.get(comments_url)
     assert visible.status_code == 200 and len(visible.json()) == 1
     assert visible.json()[0]["body"] == "Merci pour ce reportage."

@@ -11,6 +11,14 @@ Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, m
 Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
 
 
+class PublicationLikeCount(BaseModel):
+    count: int = Field(ge=0)
+
+
+class PublicationLikeState(BaseModel):
+    liked: bool
+
+
 class CommunityInput(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
@@ -32,6 +40,12 @@ class CommentCreate(CommunityInput):
         return self
 
 
+class GuestCommentCreate(CommentCreate):
+    pseudonym: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)
+    ]
+
+
 class CommentUpdate(VersionInput):
     body: Body
 
@@ -41,7 +55,7 @@ class CommentDelete(VersionInput):
 
 
 class CommentModeration(VersionInput):
-    decision: Literal["approve", "reject", "hide"]
+    decision: Literal["approve", "reject", "hide", "delete"]
     reason: Reason | None = None
 
     @model_validator(mode="after")
@@ -89,7 +103,7 @@ class CommentResponse(PublicComment):
     publication_id: uuid.UUID
     source_revision: int
     parent_version: int | None
-    author_id: uuid.UUID
+    author_id: uuid.UUID | None
     status: CommentStatus
     moderation_reason: str | None
     moderated_by: uuid.UUID | None
@@ -101,7 +115,7 @@ class ReportResponse(BaseModel):
     id: uuid.UUID
     comment_id: uuid.UUID
     comment_version: int
-    reported_by: uuid.UUID
+    reported_by: uuid.UUID | None
     category: str
     reason: str
     status: ReportStatus
@@ -116,7 +130,7 @@ class ReportResponse(BaseModel):
 class CommunityEventResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     version: int
-    actor_id: uuid.UUID
+    actor_id: uuid.UUID | None
     action: str
     details: dict[str, Any]
     occurred_at: datetime

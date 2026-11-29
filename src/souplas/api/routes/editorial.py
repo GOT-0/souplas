@@ -5,7 +5,9 @@ from fastapi import APIRouter, Path, Query
 
 from souplas.api.dependencies import CurrentPrincipal, EditorialDomain
 from souplas.schemas.editorial import (
+    EditorialRubric,
     EventResponse,
+    GeographicScope,
     Language,
     PublicationAction,
     PublicationCreate,
@@ -15,6 +17,7 @@ from souplas.schemas.editorial import (
     PublicationStatus,
     PublicationSummary,
     RevisionResponse,
+    TaxonomyUpdate,
     TranslationCreate,
     TranslationResponse,
     TranslationUpdate,
@@ -35,11 +38,20 @@ async def publications(
     language: Language | None = None,
     source_report_id: uuid.UUID | None = None,
     status: PublicationStatus | None = None,
+    geographic_scope: GeographicScope | None = None,
+    category: EditorialRubric | None = None,
+    department_code: str | None = Query(
+        default=None, pattern=r"^HT-(AR|CE|GA|NI|ND|NE|NO|OU|SD|SE)$"
+    ),
+    country_code: str | None = Query(default=None, pattern=r"^[A-Z]{2}$"),
+    geography_needs_review: bool | None = None,
     limit: Limit = 20,
     offset: Offset = 0,
 ) -> list[PublicationSummary]:
     return await service.list_publications(
-        principal, language, source_report_id, limit, offset, status
+        principal, language, source_report_id, limit, offset, status,
+        geographic_scope, category, department_code, country_code,
+        geography_needs_review,
     )
 
 
@@ -59,6 +71,16 @@ async def publication(
     principal: CurrentPrincipal,
 ) -> PublicationResponse:
     return await service.get(principal, publication_id)
+
+
+@router.put("/publications/{publication_id}/taxonomy", response_model=PublicationResponse)
+async def update_taxonomy(
+    publication_id: uuid.UUID,
+    body: TaxonomyUpdate,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationResponse:
+    return await service.update_taxonomy(principal, publication_id, body)
 
 
 @router.post(

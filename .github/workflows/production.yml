@@ -95,5 +95,16 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
+          remote="$DEPLOY_USER@$DEPLOY_HOST"
+          remote_script=".cache/souplas-deploy/$GITHUB_SHA.sh"
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/souplas_deploy" \
-            "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- $GITHUB_SHA" < deploy/production-update.sh
+            "$remote" 'install -d -m 700 ~/.cache/souplas-deploy'
+          cleanup() {
+            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/souplas_deploy" \
+              "$remote" "rm -f $remote_script" || true
+          }
+          trap cleanup EXIT
+          scp -q -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/souplas_deploy" \
+            deploy/production-update.sh "$remote:$remote_script"
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i "$HOME/.ssh/souplas_deploy" \
+            "$remote" "bash $remote_script $GITHUB_SHA"

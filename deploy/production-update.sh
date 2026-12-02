@@ -35,19 +35,24 @@ compose=("${docker_cmd[@]}" compose --env-file .env.production -f compose.prod.y
 
 install -d -m 700 "$backup_root"
 backup_dir="$(mktemp -d "$backup_root/$(date -u +%Y%m%dT%H%M%SZ)-${expected_sha:0:12}-XXXXXX")"
-"${compose[@]}" exec -T db pg_dump -U souplas -d souplas -Fc > "$backup_dir/database.dump"
+"${compose[@]}" exec -T db pg_dump -U souplas -d souplas -Fc < /dev/null > "$backup_dir/database.dump"
 if [[ -d var/media ]]; then
   tar -C var -czf "$backup_dir/media.tar.gz" media
 fi
 install -m 600 .env.production "$backup_dir/.env.production"
 
 git merge --ff-only "$expected_sha"
+if [[ "$(git rev-parse HEAD)" != "$expected_sha" ]]; then
+  echo 'Production checkout did not advance to the tested commit.' >&2
+  exit 1
+fi
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --build
 
 for attempt in {1..30}; do
   if curl -fsS --max-time 5 https://souplas.ht/api/v1/health/ready >/dev/null &&
-     curl -fsS --max-time 5 https://souplas.ht/fr >/dev/null; then
+     curl -fsS --max-time 5 https://souplas.ht/fr >/dev/null &&
+     curl -fsS --max-time 5 https://souplas.ht/fr/informations/a-propos >/dev/null; then
     echo "Deployed $expected_sha; backup: $backup_dir"
     exit 0
   fi

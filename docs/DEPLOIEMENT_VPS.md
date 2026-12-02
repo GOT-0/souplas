@@ -162,6 +162,42 @@ Vérifier également :
 
 ## 11. Mises à jour
 
+### Déploiement automatique après un push sur `main`
+
+Le workflow `.github/workflows/production.yml` vérifie l'API (Ruff, mypy,
+migrations et pytest avec PostgreSQL 17) et le site (build Next.js et test de
+navigation) sur les pull requests et les pushs vers `main`. Après un push sur
+`main`, il déploie uniquement si les deux groupes de tests réussissent. Une
+modification simplement enregistrée sur l'ordinateur ne déclenche rien : il
+faut créer un commit et le pousser sur `main`.
+
+Avant d'activer le déploiement, configurer dans GitHub l'environnement
+`production` et les secrets suivants, sans les inscrire dans le dépôt :
+
+| Secret | Valeur |
+|---|---|
+| `DEPLOY_HOST` | Adresse du VPS, actuellement `77.216.169.199` |
+| `DEPLOY_USER` | Utilisateur SSH de déploiement, actuellement `lead` |
+| `DEPLOY_SSH_KEY` | Clé privée d'une clé SSH dédiée au déploiement |
+| `DEPLOY_KNOWN_HOSTS` | Entrée SSH du VPS, avec empreinte vérifiée séparément |
+
+Installer la clé publique correspondante dans `~lead/.ssh/authorized_keys` sur
+le VPS. Le compte `lead` doit pouvoir lire et mettre à jour
+`/opt/got/apps/souplas`, faire `git fetch origin main` et lancer Docker Compose
+sans invite interactive. Le clone sur le serveur doit être sur `main`, propre,
+et les fichiers `.env.production` et `compose.prod.yaml` doivent être présents.
+Prévoir un accès en lecture au dépôt GitHub depuis le serveur s'il est privé.
+Tester l'accès SSH et un déploiement manuel avant d'activer l'automatisation.
+
+Le script `deploy/production-update.sh` refuse un checkout modifié ou un commit
+différent de celui validé par les tests. Il sauvegarde PostgreSQL, les médias et
+`.env.production` dans `/opt/got/backups/souplas`, puis met à jour le code et
+relance Compose. Il vérifie ensuite l'API et l'accueil public. Un échec après
+une migration exige une restauration manuelle depuis la sauvegarde ; aucune
+restauration automatique de données n'est tentée.
+
+### Déploiement manuel
+
 Les modifications sont effectuées localement,
 testées puis publiées sur GitHub.
 

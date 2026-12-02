@@ -5,6 +5,7 @@ import { SiteFooter } from '@/components/site-footer'
 import { SiteHeader } from '@/components/site-header'
 import { isLanguage } from '@/lib/locale'
 import '../globals.css'
+import '../institutional.css'
 import '../magazine.css'
 
 export const metadata: Metadata = {

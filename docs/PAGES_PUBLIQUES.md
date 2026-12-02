@@ -14,6 +14,18 @@ n'apparaissent pas. Aucun mode de démonstration ni contenu de remplacement n'es
 | `/{lang}/themes/{theme}/{section}` | Articles publiés de la section |
 | `/{lang}/articles/{slug}` | Texte, médias, commentaires, mentions J’aime et partage |
 | `/{lang}/commentaires` | Liste des articles dont les commentaires sont consultables |
+| `/{lang}/informations/a-propos` | Présentation de SouPlas, de son approche et de ses valeurs |
+| `/{lang}/informations/contact` | Contacter la rédaction, signaler une erreur et proposer une information |
+| `/{lang}/informations/mentions-legales` | Éditeur, propriété intellectuelle et responsabilité |
+| `/{lang}/informations/confidentialite` | Données personnelles, cookies, sécurité et droits |
+
+Les pages institutionnelles utilisent le texte français fourni par la rédaction. Les URL `/ht` et
+`/en` affichent un avis indiquant que ce texte n'est pas encore traduit. Avant publication,
+compléter les adresses e-mail de la rédaction (générale, corrections, sources, partenariats et
+droits relatifs aux données), l'adresse postale, le téléphone, les liens sociaux, l'URL publique,
+les coordonnées de l'hébergeur et la durée de conservation des données de navigation. Vérifier
+également les traitements de données décrits dans la politique avec les fonctions réellement
+activées sur le site.
 
 Une liste vide affiche un état vide traduit, tout en conservant l'en-tête, la navigation et la
 newsletter. Une API indisponible affiche un message d'erreur distinct. Un article absent renvoie

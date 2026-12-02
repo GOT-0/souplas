@@ -192,6 +192,10 @@ try {
   await editorialPage.reload()
   assert((await editorialPage.evaluate(() => document.documentElement.scrollWidth)) <= 390)
   await editorialPage.screenshot({ path: join(artifactDir, 'settings-mobile.png'), fullPage: true })
+  await editorialPage.setViewportSize({ width: 320, height: 844 })
+  await editorialPage.goto(`${base}/compte/profil`)
+  assert((await editorialPage.evaluate(() => document.documentElement.scrollWidth)) <= 320, 'Profile overflow at 320px')
+  await editorialPage.screenshot({ path: join(artifactDir, 'profile-320.png'), fullPage: true })
   await editorialContext.close()
   const readerContext = await browser.newContext()
   await readerContext.addCookies([{ name: 'souplas_session', value: testSession('test-reader'), url: base }])
@@ -298,11 +302,18 @@ try {
   await mobile.goto(`${base}/fr/actualites/regional`)
   await mobile.getByRole('heading', { name: 'Actualité régionale' }).waitFor()
   assert((await mobile.evaluate(() => document.documentElement.scrollWidth)) <= 390)
+  const mobileMenu = mobile.locator('.site-menu-toggle')
+  await mobileMenu.click()
+  assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'true')
   await mobile.locator('.site-nav__news summary').click()
   await mobile.locator('.site-nav__news-menu').getByRole('link', { name: 'Actualité nationale' }).click()
   await mobile.waitForURL('**/fr/actualites/national')
   await mobile.getByRole('heading', { name: 'Actualité nationale' }).waitFor()
   assert.equal(await mobile.locator('.site-nav__news').evaluate(element => element.open), false)
+  assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'false')
+  await mobileMenu.click()
+  await mobile.keyboard.press('Escape')
+  assert.equal(await mobileMenu.getAttribute('aria-expanded'), 'false')
   await mobile.screenshot({ path: join(artifactDir, 'scope-mobile.png'), fullPage: true })
   await mobile.goto(`${base}/fr/articles`)
   assert((await mobile.evaluate(() => document.documentElement.scrollWidth)) <= 390)
@@ -345,7 +356,36 @@ try {
   await desktop.getByRole('alert').getByText('Réessayez dans quelques instants.').waitFor()
   unavailable = false
 
-  console.log('Smoke test passed: editorial access, profile, settings, home, article, media, comments, locale, 404, API outage, mobile layout.')
+  const responsiveWidths = [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]
+  const responsivePaths = ['/fr', '/fr/articles', '/fr/articles?q=biblioth%C3%A8que', '/fr/articles/publication-de-test-1', '/fr/informations/a-propos', '/fr/actualites/regional', '/fr/rubriques/sante', '/fr/themes/regions', '/compte/connexion', '/compte/inscription', '/compte/mot-de-passe']
+  for (const width of responsiveWidths) {
+    await mobile.setViewportSize({ width, height: width < 700 ? 844 : 900 })
+    for (const path of responsivePaths) {
+      await mobile.goto(`${base}${path}`)
+      await mobile.locator('main').waitFor()
+      const scrollWidth = await mobile.evaluate(() => document.documentElement.scrollWidth)
+      assert(scrollWidth <= width, `Horizontal overflow at ${width}px on ${path}: ${scrollWidth}px`)
+    }
+    if (width === 320 || width === 768 || width === 1440) {
+      await mobile.goto(`${base}/fr`)
+      await mobile.screenshot({ path: join(artifactDir, `home-${width}.png`), fullPage: true })
+      if (width <= 768) {
+        const toggle = mobile.locator('.site-menu-toggle')
+        const box = await toggle.boundingBox()
+        assert(box && box.width >= 44 && box.height >= 44, `Menu touch target too small at ${width}px`)
+        await toggle.click()
+        await mobile.locator('.site-nav__rubrics summary').click()
+        assert((await mobile.evaluate(() => document.documentElement.scrollWidth)) <= width, `Open menu overflow at ${width}px`)
+        await mobile.screenshot({ path: join(artifactDir, `menu-${width}.png`), fullPage: false })
+        await mobile.keyboard.press('Escape')
+      }
+    }
+  }
+  await mobile.setViewportSize({ width: 844, height: 390 })
+  await mobile.goto(`${base}/fr`)
+  assert((await mobile.evaluate(() => document.documentElement.scrollWidth)) <= 844, 'Landscape overflow')
+
+  console.log('Smoke test passed: editorial access, profile, settings, home, article, media, comments, locale, 404, API outage, responsive widths 320–1920 and landscape.')
   console.log(`Screenshots: ${artifactDir}`)
 } finally {
   await browser?.close()

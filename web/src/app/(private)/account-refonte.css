@@ -1,0 +1,41 @@
+/* The reader account shares the public publication's visual language. */
+.private-body:has(:is(.account-frame, .account-overview, .reader-account)) {
+  --private-ink: #111;
+  --private-muted: #666;
+  --private-rule: #e5e5e5;
+  --private-accent: #bd0717;
+  background: #f8f8f8;
+}
+.private-body:has(:is(.account-frame, .account-overview, .reader-account)) .private-topbar {
+  height: 76px;
+  background: #fff;
+  border-bottom-color: #e5e5e5;
+}
+.private-body:has(:is(.account-frame, .account-overview, .reader-account)) .private-brand span { display: none; }
+.private-body:has(:is(.account-frame, .account-overview, .reader-account)) :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 3px solid #bd0717;
+  outline-offset: 3px;
+}
+.account-frame { gap: clamp(36px, 6vw, 100px); }
+.account-intro h1 { font: 700 clamp(44px, 5.2vw, 70px)/1.06 Georgia, 'Times New Roman', serif; letter-spacing: -.04em; }
+.account-intro p:not(.eyebrow) { font: 400 18px/1.55 Arial, 'Segoe UI', sans-serif; }
+.account-card { border: 1px solid #e5e5e5; border-top: 2px solid #111; box-shadow: none; }
+.account-card h2 { font: 700 30px/1.15 Georgia, 'Times New Roman', serif; letter-spacing: -.025em; }
+.login-heading > span { color: #666; }
+.stack-form input:not([type=checkbox]), .stack-form textarea, .stack-form select { border-color: #999; border-radius: 0; }
+.primary-button, .secondary-button { border-radius: 0; }
+.primary-button { color: #fff; background: #bd0717; }
+.primary-button:hover { background: #930613; }
+.secondary-button { color: #111; border-color: #111; }
+.secondary-button:hover { color: #fff; background: #111; }
+.account-overview__heading { border-bottom: 1px solid #e5e5e5; }
+.account-overview__card, .account-overview__links a { border-color: #e5e5e5; }
+.account-overview__avatar { color: #111; background: #f8f8f8; border-color: #e5e5e5; }
+.reader-account .workspace-panel { border-color: #e5e5e5; box-shadow: none; }
+@media (max-width: 700px) {
+  .account-frame { width: calc(100% - 32px); margin-block: 32px 64px; }
+  .account-intro h1 { font-size: clamp(39px, 11vw, 52px); }
+  .account-intro p:not(.eyebrow) { font-size: 16px; }
+  .account-card { padding: 24px 20px; }
+  .private-body:has(:is(.account-frame, .account-overview, .reader-account)) .private-topbar { height: 68px; }
+}

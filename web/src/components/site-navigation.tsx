@@ -12,12 +12,20 @@ import { logout } from '@/app/(private)/compte/actions'
 export function SiteNavigation({ language, me, canAccessStudio = false }: { language: Language; me: Me | null; canAccessStudio?: boolean }) {
   const pathname = usePathname()
   const [articleLanguages, setArticleLanguages] = useState<Partial<Record<Language, string>>>({})
+  const [menuOpen, setMenuOpen] = useState(false)
   useEffect(() => {
     const encoded = document.querySelector<HTMLElement>('[data-language-paths]')?.dataset.languagePaths
     if (!encoded) { setArticleLanguages({}); return }
     try { setArticleLanguages(JSON.parse(encoded) as Partial<Record<Language, string>>) }
     catch { setArticleLanguages({}) }
   }, [pathname])
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [])
   const homeHref = `/${language}`
   const articlesHref = `/${language}/articles`
   const rubricsHref = `/${language}/rubriques`
@@ -35,8 +43,11 @@ export function SiteNavigation({ language, me, canAccessStudio = false }: { lang
     en: { articles: 'Articles', news: 'News', rubrics: 'Sections', search: 'Search', submit: 'Search', scopes: ['Regional news', 'National news', 'International news'] },
   }[language]
 
-  return (
-    <nav className="site-nav" aria-label={language === 'en' ? 'Main navigation' : 'Navigation principale'}>
+  return (<>
+    <button className="site-menu-toggle" type="button" aria-controls="site-navigation" aria-expanded={menuOpen} aria-label={menuOpen ? (language === 'en' ? 'Close main menu' : language === 'ht' ? 'Fèmen meni prensipal' : 'Fermer le menu principal') : (language === 'en' ? 'Open main menu' : language === 'ht' ? 'Louvri meni prensipal' : 'Ouvrir le menu principal')} onClick={() => setMenuOpen(!menuOpen)}>
+      <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
+    </button>
+    <nav id="site-navigation" className={`site-nav${menuOpen ? ' site-nav--open' : ''}`} aria-label={language === 'en' ? 'Main navigation' : 'Navigation principale'} onClick={(event) => { if ((event.target as HTMLElement).closest('a')) setMenuOpen(false) }}>
       <Link
         className="site-nav__home"
         href={homeHref}
@@ -116,5 +127,5 @@ export function SiteNavigation({ language, me, canAccessStudio = false }: { lang
         </div>
       </details>
     </nav>
-  )
+  </>)
 }

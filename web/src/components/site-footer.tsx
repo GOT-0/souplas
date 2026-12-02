@@ -2,6 +2,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 
 import type { Language } from '@/lib/locale'
+import { institutionalLabels, institutionalSlugs } from '@/lib/institutional'
 import { rubrics, taxonomyLabel } from '@/lib/taxonomy'
 
 export function SiteFooter({ language }: { language: Language }) {
@@ -13,7 +14,7 @@ export function SiteFooter({ language }: { language: Language }) {
         <div><Link className="site-footer__heading" href={`/${language}/articles`}>{language === 'en' ? 'Sections' : language === 'ht' ? 'Rubrik' : 'Rubriques'}</Link>{rubrics.slice(0, 7).map(code => <Link key={code} href={`/${language}/rubriques/${code}`}>{taxonomyLabel(language, code)}</Link>)}</div>
         <div><span className="site-footer__heading">{language === 'en' ? 'More sections' : language === 'ht' ? 'Lòt rubrik' : 'Autres rubriques'}</span>{rubrics.slice(7).map(code => <Link key={code} href={`/${language}/rubriques/${code}`}>{taxonomyLabel(language, code)}</Link>)}</div>
       </nav>
-      <div className="site-footer__bottom"><span>© {new Date().getFullYear()} SouPlas</span><div><Link href={`/${language}#newsletter`}>{language === 'ht' ? 'Bilten nouvèl' : language === 'en' ? 'Newsletter' : 'Newsletter'}</Link><Link href="/compte/connexion">{language === 'ht' ? 'Kont lektè' : language === 'en' ? 'Reader account' : 'Espace lecteur'}</Link></div><div><Link href="/fr">Français</Link><Link href="/ht">Kreyòl</Link><Link href="/en">English</Link></div></div>
+      <div className="site-footer__bottom"><span>© {new Date().getFullYear()} SouPlas</span><div><Link href={`/${language}#newsletter`}>{language === 'ht' ? 'Bilten nouvèl' : language === 'en' ? 'Newsletter' : 'Newsletter'}</Link><Link href="/compte/connexion">{language === 'ht' ? 'Kont lektè' : language === 'en' ? 'Reader account' : 'Espace lecteur'}</Link></div><div>{institutionalSlugs.map(slug => <Link key={slug} href={`/${language}/informations/${slug}`}>{institutionalLabels[language][slug]}</Link>)}</div><div><Link href="/fr">Français</Link><Link href="/ht">Kreyòl</Link><Link href="/en">English</Link></div></div>
     </footer>
   )
 }

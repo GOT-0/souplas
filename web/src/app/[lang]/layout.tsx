@@ -7,6 +7,7 @@ import { isLanguage } from '@/lib/locale'
 import '../globals.css'
 import '../institutional.css'
 import '../magazine.css'
+import '../refonte.css'
 
 export const metadata: Metadata = {
   title: { default: 'SouPlas', template: '%s | SouPlas' },

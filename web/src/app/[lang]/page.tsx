@@ -8,6 +8,7 @@ import { AdvertisementPlacement } from '@/components/advertisement'
 import { getPlacements, publicApiOrigin } from '@/lib/advertising'
 import { copy, formatDate, isLanguage, type Language } from '@/lib/locale'
 import { getPublication, listPublications, type PublicationSummary, type PublicMedia } from '@/lib/publications'
+import { taxonomyLabel } from '@/lib/taxonomy'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,7 +35,7 @@ function StoryImage({ story, priority = false }: { story: Story; priority?: bool
   return media ? <Image src={media.url} alt={media.alt_text} fill sizes="(max-width: 700px) 100vw, (max-width: 1100px) 50vw, 70vw" priority={priority} unoptimized /> : <span className="story-image-fallback" aria-hidden="true"><span>S<span>•</span>P</span></span>
 }
 function StoryDate({ story, language }: { story: Story; language: Language }) {
-  return <time dateTime={story.published_at}>{formatDate(story.published_at, language)}</time>
+  return <span className="story-meta">{story.category ? <span>{taxonomyLabel(language, story.category)}</span> : null}<time dateTime={story.published_at}>{formatDate(story.published_at, language)}</time></span>
 }
 
 export default async function HomePage({ params, searchParams }: Props) {

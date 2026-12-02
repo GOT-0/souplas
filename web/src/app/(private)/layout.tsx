@@ -3,6 +3,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import '../globals.css'
 import './private.css'
+import './account-refonte.css'
 
 export const metadata: Metadata = { title: 'Espace SouPlas', robots: { index: false, follow: false } }
 

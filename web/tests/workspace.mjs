@@ -65,7 +65,7 @@ const mock = createServer(async (req, res) => {
   }
   if (url.pathname === `/api/v1/editorial/publications/${proposalId}` && bearer === 'Bearer publishing-access') return json(res, 401, { detail: 'Session expirée' })
   if (url.pathname === `/api/v1/editorial/publications/${proposalId}` && req.method === 'GET' && bearer === 'Bearer publishing-access-2') return json(res, 200, { id: proposalId, source_report_id: proposalId, created_by: editorId, submitted_by: null, status: publicationReopened ? 'draft' : publicationPublished ? 'published' : publicationReviewRequested ? 'changes_requested' : 'draft', version: publicationReopened ? 4 : publicationPublished ? 3 : publicationReviewRequested ? 2 : 1, published_version: publicationPublished ? 2 : null, languages: ['fr'], geographic_scope: 'regional', country_code: 'HT', department_code: 'HT-OU', category: 'education', topics: ['culture'], geography_needs_review: false, translations: [{ language: 'fr', slug: 'demo-lucioles', title: 'Bibliothèque des Lucioles', excerpt: 'Un scénario fictif.', body: 'Article fictif.' }], media: [] })
-  if (url.pathname === `/api/v1/editorial/publications/${proposalId}/reopen` && req.method === 'POST' && bearer === 'Bearer publishing-access-2') { assert.equal(body.expected_version, 3); assert.equal(body.reason, 'Test de correction après publication'); publicationReopened = true; return json(res, 200, { id: proposalId, status: 'draft', version: 4, published_version: 2 }) }
+  if (url.pathname === `/api/v1/editorial/publications/${proposalId}/reopen` && req.method === 'POST' && bearer === 'Bearer publishing-access-2') { assert.equal(body.expected_version, 3); assert.equal(body.reason, 'Test de correction après publication'); assert.equal(req.headers['x-forwarded-for'], '203.0.113.12'); publicationReopened = true; return json(res, 200, { id: proposalId, status: 'draft', version: 4, published_version: 2 }) }
   if (url.pathname === `/api/v1/editorial/publications/${proposalId}/revisions` && bearer === 'Bearer publishing-access-2') return json(res, 200, [])
   if (url.pathname === `/api/v1/editorial/publications/${proposalId}/events` && bearer === 'Bearer publishing-access-2') return json(res, 200, publicationReviewRequested && url.searchParams.get('limit') === '1' ? [{ version: 2, actor_id: adminId, action: 'publication.changes_requested', details: { reason: 'Précisez que les images sont illustratives.' }, occurred_at: '2026-11-29T12:00:00Z' }] : [])
   if (url.pathname === '/api/v1/publications/geography/countries') return json(res, 200, [{ code: 'HT', name: 'Haïti', continent: 'NA' }])
@@ -105,7 +105,7 @@ try {
   const sitePort = await port()
   const base = `http://localhost:${sitePort}`
   next = spawn(process.execPath, [join(root, 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(sitePort), '-H', 'localhost'], {
-    cwd: root, env: { ...process.env, SOUPLAS_API_URL: `http://127.0.0.1:${address.port}`, WEB_SESSION_KEY: randomBytes(32).toString('base64') }, stdio: 'ignore', windowsHide: true,
+    cwd: root, env: { ...process.env, SOUPLAS_API_URL: `http://127.0.0.1:${address.port}`, WEB_SESSION_KEY: randomBytes(32).toString('base64'), SOUPLAS_TRUST_PROXY_HEADERS: '1' }, stdio: 'ignore', windowsHide: true,
   })
   for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/compte/connexion')).ok) break } catch { /* wait */ } await delay(300) }
   const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
@@ -243,6 +243,7 @@ try {
   await publishingPage.getByText('Précisez que les images sont illustratives.').waitFor()
   await publishingPage.screenshot({ path: join(tmpdir(), 'souplas-publication-review-request.png') })
   publicationPublished = true
+  await publishingPage.setExtraHTTPHeaders({ 'X-Souplas-Client-IP': '203.0.113.12' })
   await publishingPage.reload()
   await publishingPage.getByRole('heading', { name: 'Rouvrir pour correction' }).waitFor()
   await publishingPage.getByLabel('Motif de la réouverture').fill('Test de correction après publication')

@@ -1,0 +1,129 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: souplas
+      POSTGRES_USER: souplas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - souplas_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U souplas -d souplas"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?Set DATABASE_URL_DOCKER}
+      CORS_ORIGINS: "[]"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment: &api_environment
+      APP_ENV: production
+      APP_DEBUG: "false"
+      DATABASE_URL: ${DATABASE_URL_DOCKER:?Set DATABASE_URL_DOCKER}
+      AUTH_ENCRYPTION_KEY: ${AUTH_ENCRYPTION_KEY:?Set AUTH_ENCRYPTION_KEY}
+      AUTH_PUBLIC_BASE_URL: https://${SOUPLAS_DOMAIN:?Set SOUPLAS_DOMAIN}
+      NEWSLETTER_PUBLIC_BASE_URL: https://${SOUPLAS_DOMAIN}
+      CORS_ORIGINS: '["https://${SOUPLAS_DOMAIN}"]'
+      MEDIA_STORAGE_PATH: /app/var/media
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    command:
+      - uvicorn
+      - souplas.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --proxy-headers
+      - --forwarded-allow-ips=${SOUPLAS_PROXY_TRUST_CIDR:?Set SOUPLAS_PROXY_TRUST_CIDR}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=5).close()"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    volumes:
+      - ./var/media:/app/var/media
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      default:
+      proxy:
+        aliases:
+          - souplas-api
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      SOUPLAS_API_URL: http://souplas-api:8000
+      SOUPLAS_PUBLIC_API_URL: https://${SOUPLAS_DOMAIN:?Set SOUPLAS_DOMAIN}
+      WEB_SESSION_KEY: ${WEB_SESSION_KEY:?Set WEB_SESSION_KEY}
+      SOUPLAS_TRUST_PROXY_HEADERS: "1"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/fr', {redirect:'manual'}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      proxy:
+        aliases:
+          - souplas-web
+
+  mail-worker:
+    build: .
+    profiles: [mail]
+    restart: unless-stopped
+    environment: *api_environment
+    command: ["python", "-m", "souplas.cli", "mail-worker"]
+    volumes:
+      - ./var/media:/app/var/media
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  souplas_postgres_data:
+
+networks:
+  default:
+    driver: bridge
+  proxy:
+    external: true
+    name: got-proxy

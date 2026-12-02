@@ -1,4 +1,7 @@
 .env
+.env.*
+**/.env
+**/.env.*
 .git
 .gitignore
 .venv
@@ -11,4 +14,6 @@ build
 dist
 htmlcov
 var/media
-
+web/
+.tmp/
+demo-assets/

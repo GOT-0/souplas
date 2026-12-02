@@ -3,6 +3,7 @@ import 'server-only'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { proxyClientAddress } from './client-address'
 
 export type SessionTokens = { access_token: string; refresh_token: string; expires_in: number }
 export type Me = { id: string; email: string; display_name: string; status: string; email_verified: boolean; permissions: string[]; avatar_url?: string | null }
@@ -103,10 +104,12 @@ export async function ensureGuestToken(): Promise<string> {
 }
 
 export async function api<T>(path: string, init: RequestInit = {}, accessToken?: string): Promise<T> {
-  const headers = new Headers(init.headers)
-  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
-  if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
-  const response = await fetch(`${apiOrigin}/api/v1${path}`, { ...init, headers, cache: 'no-store' })
+  const requestHeaders = new Headers(init.headers)
+  if (accessToken) requestHeaders.set('Authorization', `Bearer ${accessToken}`)
+  if (init.body && !(init.body instanceof FormData)) requestHeaders.set('Content-Type', 'application/json')
+  const clientAddress = await proxyClientAddress()
+  if (clientAddress) requestHeaders.set('X-Forwarded-For', clientAddress)
+  const response = await fetch(`${apiOrigin}/api/v1${path}`, { ...init, headers: requestHeaders, cache: 'no-store' })
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { detail?: unknown } | null
     throw new ApiError(response.status, typeof payload?.detail === 'string' ? payload.detail : undefined)

@@ -1,0 +1,213 @@
+# Déploiement de SOUPLAS en production
+
+## 1. Infrastructure
+
+- Serveur : got-server
+- Fournisseur : Contabo
+- Système : Ubuntu 24.04 LTS
+- Gestion des conteneurs : Docker Compose
+- Reverse proxy central : Caddy
+- Domaine prévu : souplas.ht
+
+## 2. Architecture applicative
+
+- Frontend : Next.js
+- Backend : FastAPI
+- Base de données : PostgreSQL 17
+- Migrations : Alembic
+- Messagerie : Mail Worker et SMTP
+- HTTPS : Caddy
+
+Seul Caddy publie les ports TCP 80 et 443.
+Les ports PostgreSQL, FastAPI et Next.js
+ne sont pas directement exposés sur Internet.
+
+## 3. Organisation des répertoires
+
+    /opt/got/
+    ├── apps/
+    │   └── souplas/
+    ├── infrastructure/
+    │   └── caddy/
+    │       ├── compose.yaml
+    │       ├── Caddyfile
+    │       └── sites/
+    │           └── souplas.caddy
+    ├── backups/
+    └── scripts/
+
+## 4. Réseau Docker
+
+Le réseau externe got-proxy permet à Caddy
+de communiquer avec les services SOUPLAS.
+
+Création initiale, si le réseau est absent :
+
+    sudo docker network create --driver bridge got-proxy
+
+Vérification du sous-réseau :
+
+    sudo docker network inspect got-proxy
+
+PostgreSQL reste sur le réseau applicatif dédié.
+
+Le réseau got-proxy doit être réservé aux
+conteneurs de confiance.
+
+## 5. Configuration des variables d'environnement
+
+Le fichier .env.production.example constitue
+le modèle de configuration.
+
+Les véritables secrets sont conservés dans
+.env.production avec les permissions 600.
+
+Paramètres obligatoires :
+
+- SOUPLAS_DOMAIN
+- POSTGRES_PASSWORD
+- DATABASE_URL_DOCKER
+- AUTH_ENCRYPTION_KEY
+- WEB_SESSION_KEY
+- SOUPLAS_PROXY_TRUST_CIDR
+
+Ne jamais versionner les véritables secrets.
+
+Conserver les clés cryptographiques après
+l'initialisation de l'application.
+
+## 6. Initialisation de la production
+
+Deux scénarios sont possibles :
+
+- Installation neuve.
+- Transfert de la base et des médias existants.
+
+En cas de transfert, conserver la clé
+AUTH_ENCRYPTION_KEY de la base source.
+
+Restaurer les données dans une base vide avant
+de démarrer FastAPI et Next.js.
+
+Ne jamais restaurer une sauvegarde sur une base
+existante sans procédure de migration adaptée.
+
+## 7. Démarrage de SOUPLAS
+
+    cd /opt/got/apps/souplas
+
+Valider la configuration :
+
+    sudo docker compose --env-file .env.production -f compose.prod.yaml config --quiet
+
+Construire les images et démarrer les services :
+
+    sudo docker compose --env-file .env.production -f compose.prod.yaml up -d --build
+
+Vérifier leur état :
+
+    sudo docker compose --env-file .env.production -f compose.prod.yaml ps -a
+
+## 8. Création du premier administrateur
+
+Pour une installation neuve uniquement :
+
+    sudo docker compose --env-file .env.production -f compose.prod.yaml exec api python -m souplas.cli create-admin
+
+Promotion initiale en super administrateur :
+
+    sudo docker compose --env-file .env.production -f compose.prod.yaml exec api python -m souplas.cli promote-super-admin
+
+## 9. Reverse proxy central
+
+Le fichier deploy/Caddyfile du dépôt constitue
+le modèle de routage SOUPLAS.
+
+La configuration effective est installée dans :
+
+    /opt/got/infrastructure/caddy/sites/souplas.caddy
+
+Caddy utilise les alias Docker suivants :
+
+- souplas-web:3000
+- souplas-api:8000
+
+Valider Caddy :
+
+    cd /opt/got/infrastructure/caddy
+
+    sudo docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+Après configuration du DNS et démarrage
+des services applicatifs :
+
+    sudo docker compose up -d
+
+## 10. Vérifications de production
+
+    curl -fsS https://souplas.ht/api/v1/health/ready
+
+    curl -I https://souplas.ht/fr
+
+Vérifier également :
+
+- Certificat HTTPS
+- Authentification
+- Permissions
+- Publication des articles
+- Chargement des médias
+- Commentaires et interactions
+- Emails transactionnels
+- Protection des en-têtes de proxy
+
+## 11. Mises à jour
+
+Les modifications sont effectuées localement,
+testées puis publiées sur GitHub.
+
+Avant chaque déploiement :
+
+- Sauvegarder PostgreSQL.
+- Sauvegarder les médias.
+- Sauvegarder les secrets de manière sécurisée.
+- Identifier le commit actuellement déployé.
+- Prévoir une procédure de restauration.
+
+Récupérer le nouveau code :
+
+    cd /opt/got/apps/souplas
+    git pull --ff-only
+
+Examiner les migrations et prévoir une fenêtre
+de maintenance si nécessaire.
+
+Reconstruire et redéployer les services,
+puis vérifier leur état et leurs journaux.
+
+## 12. Sauvegardes
+
+Les ressources critiques sont :
+
+- Base PostgreSQL
+- Répertoire var/media
+- Fichier .env.production
+- Configuration centrale Caddy
+- Volumes persistants Caddy
+
+Conserver des sauvegardes sécurisées hors du VPS
+et tester régulièrement leur restauration.
+
+Ne jamais utiliser docker compose down -v
+sur l'environnement de production.
+
+## 13. Messagerie
+
+Configurer les variables SMTP avec un fournisseur
+de messagerie compatible TLS.
+
+Activer le worker :
+
+    sudo docker compose --env-file .env.production -f compose.prod.yaml --profile mail up -d mail-worker
+
+Sans SMTP, les emails de vérification et de
+récupération de compte ne peuvent pas être envoyés.

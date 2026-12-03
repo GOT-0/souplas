@@ -41,7 +41,9 @@ if [[ -d var/media ]]; then
 fi
 install -m 600 .env.production "$backup_dir/.env.production"
 
+umask 022
 git merge --ff-only "$expected_sha"
+umask 077
 if [[ "$(git rev-parse HEAD)" != "$expected_sha" ]]; then
   echo 'Production checkout did not advance to the tested commit.' >&2
   exit 1

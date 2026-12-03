@@ -150,12 +150,15 @@ export async function actionApi<T>(path: string, init: RequestInit = {}): Promis
 export function has(me: Me, permission: string): boolean { return me.permissions.includes(permission) }
 
 export function errorMessage(error: unknown): string {
+  if (error instanceof Error && error.message === 'Décrivez l’image sélectionnée dans le texte alternatif.') return error.message
   if (error instanceof ApiError) {
     if (error.status === 400 && error.detail === 'Jeton invalide ou expire.') return 'Le jeton est invalide ou expiré. Demandez-en un nouveau.'
     if (error.status === 401) return 'Session expirée ou identifiants invalides.'
     if (error.status === 403) return 'Action refusée : vérifiez vos droits et les règles de validation indépendante.'
     if (error.status === 404) return 'Élément introuvable.'
     if (error.status === 409) return 'Cette opération est en conflit avec l’état actuel. Vérifiez la version, les positions et les éléments déjà associés avant de réessayer.'
+    if (error.status === 413) return 'Image trop volumineuse. Choisissez un fichier de 10 Mo maximum et de 20 millions de pixels maximum.'
+    if (error.status === 422 && error.detail === 'Image invalide. Utiliser une image JPEG, PNG ou WebP non animee.') return 'Image invalide. Utilisez un fichier JPEG, PNG ou WebP non animé.'
     if (error.status === 422) return 'Vérifiez les champs et réessayez.'
     if (error.status === 429) return 'Trop de tentatives. Réessayez plus tard.'
   }

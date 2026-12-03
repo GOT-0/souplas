@@ -365,6 +365,19 @@ class EditorialService:
                 created_by=principal.user_id,
                 updated_by=principal.user_id,
             )
+            if data.cover_media is not None:
+                await self._active_media(principal, data.cover_media.media_id)
+                self.session.add(
+                    PublicationMedia(
+                        publication_id=publication.id,
+                        language=data.language,
+                        media_id=data.cover_media.media_id,
+                        position=0,
+                        is_cover=True,
+                        alt_text=data.cover_media.alt_text,
+                        caption=data.cover_media.caption,
+                    )
+                )
             return await self._record(
                 principal, publication, "publication.created", language=data.language
             )

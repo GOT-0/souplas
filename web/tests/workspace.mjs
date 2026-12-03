@@ -249,6 +249,8 @@ try {
   await publishingPage.getByLabel('Motif de la réouverture').fill('Test de correction après publication')
   await publishingPage.getByRole('button', { name: 'Rouvrir l’article' }).click()
   await publishingPage.getByText('Édition / draft').waitFor()
+  await publishingPage.getByRole('heading', { name: 'Associer une image' }).waitFor()
+  await publishingPage.getByText('Aucune image active n’est disponible dans la bibliothèque.').waitFor()
   assert(publicationReopened)
   assert(new URL(publishingPage.url()).pathname === publicationPath)
   console.log('Workspace smoke passed: signup, login, roles, moderation, audit, proposal review, publication reopening.')

@@ -71,6 +71,11 @@ Paramètres obligatoires :
 - WEB_SESSION_KEY
 - SOUPLAS_PROXY_TRUST_CIDR
 
+Le service web déduit `SOUPLAS_PUBLIC_BASE_URL` de `SOUPLAS_DOMAIN` dans
+`compose.prod.yaml`. Cette origine HTTPS est utilisée pour les redirections
+après renouvellement de session ; elle ne doit jamais être une adresse interne
+comme `0.0.0.0:3000`.
+
 Ne jamais versionner les véritables secrets.
 
 Conserver les clés cryptographiques après

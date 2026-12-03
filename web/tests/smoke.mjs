@@ -362,7 +362,7 @@ try {
     await mobile.setViewportSize({ width, height: width < 700 ? 844 : 900 })
     for (const path of responsivePaths) {
       await mobile.goto(`${base}${path}`)
-      await mobile.locator('main').waitFor()
+      await mobile.locator('main:not(.theme-page__loading)').waitFor()
       const scrollWidth = await mobile.evaluate(() => document.documentElement.scrollWidth)
       assert(scrollWidth <= width, `Horizontal overflow at ${width}px on ${path}: ${scrollWidth}px`)
     }

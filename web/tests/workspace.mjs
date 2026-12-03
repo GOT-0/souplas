@@ -105,7 +105,7 @@ try {
   const sitePort = await port()
   const base = `http://localhost:${sitePort}`
   next = spawn(process.execPath, [join(root, 'node_modules', 'next', 'dist', 'bin', 'next'), 'start', '-p', String(sitePort), '-H', 'localhost'], {
-    cwd: root, env: { ...process.env, SOUPLAS_API_URL: `http://127.0.0.1:${address.port}`, WEB_SESSION_KEY: randomBytes(32).toString('base64'), SOUPLAS_TRUST_PROXY_HEADERS: '1' }, stdio: 'ignore', windowsHide: true,
+    cwd: root, env: { ...process.env, SOUPLAS_API_URL: `http://127.0.0.1:${address.port}`, SOUPLAS_PUBLIC_BASE_URL: base, WEB_SESSION_KEY: randomBytes(32).toString('base64'), SOUPLAS_TRUST_PROXY_HEADERS: '1' }, stdio: 'ignore', windowsHide: true,
   })
   for (let i = 0; i < 80; i++) { try { if ((await fetch(base + '/compte/connexion')).ok) break } catch { /* wait */ } await delay(300) }
   const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'

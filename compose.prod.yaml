@@ -84,6 +84,7 @@ services:
       NODE_ENV: production
       SOUPLAS_API_URL: http://souplas-api:8000
       SOUPLAS_PUBLIC_API_URL: https://${SOUPLAS_DOMAIN:?Set SOUPLAS_DOMAIN}
+      SOUPLAS_PUBLIC_BASE_URL: https://${SOUPLAS_DOMAIN}
       WEB_SESSION_KEY: ${WEB_SESSION_KEY:?Set WEB_SESSION_KEY}
       SOUPLAS_TRUST_PROXY_HEADERS: "1"
     healthcheck:

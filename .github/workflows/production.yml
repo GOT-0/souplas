@@ -62,6 +62,7 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:smoke
+      - run: npm run test:session-production
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

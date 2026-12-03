@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from souplas.schemas.media import AttachedMedia, PublicMedia
+from souplas.schemas.media import AltText, AttachedMedia, Caption, PublicMedia
 
 Language = Literal["fr", "ht", "en"]
 GeographicScope = Literal["regional", "national", "international"]
@@ -126,9 +126,16 @@ class TaxonomyInput(EditorialInput):
         return self
 
 
+class CoverMediaCreate(EditorialInput):
+    media_id: uuid.UUID
+    alt_text: AltText
+    caption: Caption | None = None
+
+
 class PublicationCreate(TranslationContent, TaxonomyInput):
     source_report_id: uuid.UUID
     language: Language
+    cover_media: CoverMediaCreate | None = None
 
 
 class VersionInput(EditorialInput):

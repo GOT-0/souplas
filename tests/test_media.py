@@ -30,16 +30,18 @@ from souplas.domains.media.errors import (
 from souplas.domains.media.service import MediaService, PublicMediaService
 from souplas.domains.media.storage import LocalMediaStorage, prepare_image
 from souplas.models.auth import AuthSession
+from souplas.models.editorial import Publication, PublicationEvent, PublicationRevision
 from souplas.models.identity import Permission, Role, RolePermission
-from souplas.models.media import LiveMedia, MediaAsset, MediaEvent
+from souplas.models.media import LiveMedia, MediaAsset, MediaEvent, PublicationMedia
 from souplas.schemas.editorial import (
     PublicationAction,
+    PublicationCreate,
     PublicationRestore,
     PublicationReview,
     TranslationCreate,
 )
 from souplas.schemas.media import MediaAttach, MediaMetadata, MediaPlacement, MediaResponse
-from test_editorial import publication
+from test_editorial import accepted_report, publication
 
 
 def image_bytes(image_format: str = "PNG") -> bytes:
@@ -180,6 +182,75 @@ async def attached_article(db: AuthDatabase, actors: ReportingActors):
             ),
         )
     return article, asset
+
+
+async def test_create_with_cover_is_atomic_and_records_one_revision(
+    auth_db: AuthDatabase, reporting_actors: ReportingActors
+) -> None:
+    actors = reporting_actors
+    report = await accepted_report(auth_db, actors)
+    asset = await upload_image(auth_db, actors)
+    payload = dict(
+        source_report_id=report.id,
+        language="fr",
+        slug="article-illustre",
+        title="Article illustré",
+        excerpt="Résumé",
+        body="Texte de l'article",
+        geographic_scope="national",
+        category="culture",
+    )
+    async with auth_db.service() as auth:
+        article = await EditorialService(auth).create(
+            actors.editor.principal,
+            PublicationCreate(**payload, cover_media={
+                "media_id": asset.id,
+                "alt_text": "Photo de terrain",
+                "caption": "Vue du quartier",
+            }),
+        )
+    assert article.version == 1
+    assert len(article.media) == 1
+    assert article.media[0].media_id == asset.id
+    assert article.media[0].is_cover
+    assert article.media[0].language == "fr"
+    assert await auth_db.connection.scalar(
+        select(PublicationRevision.snapshot).where(PublicationRevision.publication_id == article.id)
+    ) is not None
+    assert await auth_db.connection.scalar(
+        select(PublicationEvent.action).where(PublicationEvent.publication_id == article.id)
+    ) == "publication.created"
+    assert await auth_db.connection.scalar(
+        select(PublicationMedia.media_id).where(PublicationMedia.publication_id == article.id)
+    ) == asset.id
+    published = await publish_article(auth_db, actors, article)
+    assert published.status == "published" and published.published_version == 3
+    assert await auth_db.connection.scalar(
+        select(LiveMedia.media_id).where(LiveMedia.publication_id == article.id)
+    ) == asset.id
+    async with auth_db.factory() as session:
+        public = await PublicPublicationService(session).get("fr", "article-illustre")
+    assert public.media[0].alt_text == "Photo de terrain"
+
+    second_report = await accepted_report(auth_db, actors)
+    second_payload = {**payload, "source_report_id": second_report.id, "slug": "article-sans-image"}
+    with pytest.raises(MediaNotFound):
+        async with auth_db.service() as auth:
+            await EditorialService(auth).create(
+                actors.editor.principal,
+                PublicationCreate(
+                    **second_payload,
+                    cover_media={"media_id": uuid.uuid4(), "alt_text": "Image absente"},
+                ),
+            )
+    assert await auth_db.connection.scalar(
+        select(Publication.id).where(Publication.source_report_id == second_report.id)
+    ) is None
+    async with auth_db.service() as auth:
+        retry = await EditorialService(auth).create(
+            actors.editor.principal, PublicationCreate(**second_payload)
+        )
+    assert retry.version == 1 and retry.media == []
 
 
 async def publish_article(db: AuthDatabase, actors: ReportingActors, article):

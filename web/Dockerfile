@@ -17,7 +17,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 
 WORKDIR /app
 
-COPY package.json package-lock.json ./
+COPY --chown=node:node package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=build --chown=node:node /app/.next ./.next
@@ -25,6 +25,8 @@ COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/next.config.mjs ./next.config.mjs
 
 USER node
+
+RUN node -e "require('node:fs').accessSync('/app/package.json')"
 
 EXPOSE 3000
 

@@ -1,9 +1,10 @@
 import 'server-only'
 
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { proxyClientAddress } from './client-address'
+import { safeSessionTarget } from './session-target'
 
 export type SessionTokens = { access_token: string; refresh_token: string; expires_in: number }
 export type Me = { id: string; email: string; display_name: string; status: string; email_verified: boolean; permissions: string[]; avatar_url?: string | null }
@@ -118,9 +119,37 @@ export async function api<T>(path: string, init: RequestInit = {}, accessToken?:
 }
 
 async function sessionReturnTo(returnTo?: string): Promise<string> {
-  if (returnTo) return returnTo
+  if (returnTo) return safeSessionTarget(returnTo)
   const path = (await headers()).get('x-souplas-pathname')
-  return path && /^\/redaction(?:\/[a-z0-9_-]+)*$/.test(path) ? path : '/redaction'
+  return safeSessionTarget(path)
+}
+
+// Refresh tokens rotate on every use. Share a recent result so parallel requests
+// carrying the same encrypted browser cookie cannot trigger replay revocation.
+const refreshes = new Map<string, Promise<string>>()
+
+export async function refreshSession(refreshToken: string): Promise<SessionTokens> {
+  const tokenId = createHash('sha256').update(refreshToken).digest('hex')
+  let pending = refreshes.get(tokenId)
+  if (!pending) {
+    pending = api<SessionTokens>('/auth/refresh', {
+      method: 'POST', body: JSON.stringify({ refresh_token: refreshToken }),
+    }).then(seal)
+    refreshes.set(tokenId, pending)
+    const operation = pending
+    void operation.then(
+      () => {
+        const timer = setTimeout(() => {
+          if (refreshes.get(tokenId) === operation) refreshes.delete(tokenId)
+        }, 5000)
+        timer.unref()
+      },
+      () => { if (refreshes.get(tokenId) === operation) refreshes.delete(tokenId) },
+    )
+  }
+  const tokens = unseal(await pending)
+  if (!tokens) throw new ApiError(401)
+  return tokens
 }
 
 export async function protectedApi<T>(path: string, init: RequestInit = {}, returnTo?: string): Promise<T> {
@@ -140,8 +169,14 @@ export async function actionApi<T>(path: string, init: RequestInit = {}): Promis
   catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) throw error
     try {
-      session = await api<SessionTokens>('/auth/refresh', { method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token }) })
-    } catch { await clearSession(); throw new ApiError(401) }
+      session = await refreshSession(session.refresh_token)
+    } catch (refreshError) {
+      if (refreshError instanceof ApiError && refreshError.status === 401) {
+        await clearSession()
+        throw new ApiError(401)
+      }
+      throw refreshError
+    }
     await writeSession(session)
     return api<T>(path, init, session.access_token)
   }

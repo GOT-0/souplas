@@ -9,6 +9,7 @@
     "init:session": "node scripts/init-session-key.mjs",
     "test:smoke": "node tests/smoke.mjs",
     "test:workspace": "node tests/workspace.mjs",
+    "test:session-production": "node tests/session-production.mjs",
     "test:reader": "node tests/reader.mjs",
     "test:subscriptions": "node tests/subscriptions.mjs",
     "test:newsletter": "node tests/newsletter.mjs",

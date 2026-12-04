@@ -58,6 +58,10 @@ const mock = createServer((req, res) => {
     response(res, 200, { id: '00000000-0000-4000-8000-000000000301', email: 'lecteur@example.test', display_name: 'Camille Test', status: 'active', email_verified: true, permissions: editorial ? ['publications.read'] : ['comments.read_own'] })
     return
   }
+  if (url.pathname === '/api/v1/newsletter/account') {
+    response(res, 200, { status: null, language: null })
+    return
+  }
   if (url.pathname === '/api/v1/publications/geography/countries') {
     response(res, 200, [{ code: 'HT', alpha3: 'HTI', name: 'Haiti', continent: 'America' }, { code: 'FR', alpha3: 'FRA', name: 'France', continent: 'Europe' }])
     return

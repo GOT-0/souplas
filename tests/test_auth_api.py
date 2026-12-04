@@ -188,12 +188,12 @@ async def test_account_password_and_verified_email_change(
         "/api/v1/auth/change-password",
         headers=headers,
         json={
-            "current_password": "incorrect",
+            "current_password": "incorrect-secret-123",
             "password": new_password,
             "confirm_password": new_password,
         },
     )
-    assert bad.status_code == 400 and "incorrect" not in bad.text
+    assert bad.status_code == 400 and "incorrect-secret-123" not in bad.text
     changed = await client.post(
         "/api/v1/auth/change-password",
         headers=headers,

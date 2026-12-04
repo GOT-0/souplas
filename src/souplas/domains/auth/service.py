@@ -1,3 +1,4 @@
+import asyncio
 import json
 import uuid
 from collections.abc import Callable
@@ -8,15 +9,21 @@ from urllib.parse import quote
 import pyotp
 from sqlalchemy import case, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.datastructures import UploadFile
 
 from souplas.core.config import Settings
+from souplas.domains.auth.avatar import prepare_avatar
 from souplas.domains.auth.errors import (
     AccountAlreadyActive,
+    AccountConflict,
     AuthConfigurationError,
     AuthError,
+    AvatarNotFound,
     BootstrapRefused,
     InvalidActionToken,
+    InvalidCurrentPassword,
     MFAAlreadyConfigured,
     RateLimited,
     SuperAdminBootstrapRefused,
@@ -33,6 +40,8 @@ from souplas.domains.auth.security import (
 )
 from souplas.domains.identity import rbac
 from souplas.domains.identity.rbac import IdentityNotFound
+from souplas.domains.media.errors import MediaTooLarge
+from souplas.domains.media.storage import LocalMediaStorage
 from souplas.models.auth import (
     AuthActionToken,
     AuthEvent,
@@ -111,9 +120,7 @@ class AuthService:
         page = "verification" if purpose == "verify_email" else "reinitialisation"
         base = str(self.settings.auth_public_base_url).rstrip("/")
         return_query = (
-            f"?next={quote(return_to, safe='')}"
-            if return_to and purpose == "verify_email"
-            else ""
+            f"?next={quote(return_to, safe='')}" if return_to and purpose == "verify_email" else ""
         )
         payload = json.dumps(
             {
@@ -440,7 +447,224 @@ class AuthService:
                 permissions=permissions,
                 mfa_enabled=mfa is not None and mfa.confirmed_at is not None,
                 mfa_required=False,
+                created_at=user.created_at,
+                preferred_language=profile.preferred_language if profile else "fr",
+                notification_email_enabled=profile.notification_email_enabled if profile else True,
+                avatar_url=f"/api/v1/auth/avatar/{user.id}"
+                if profile and profile.avatar_key
+                else None,
+                deletion_requested_at=user.deletion_requested_at,
             )
+
+    async def update_profile(self, principal: Principal, display_name: str) -> None:
+        async with self.session.begin():
+            await self.session.scalar(
+                select(User.id).where(User.id == principal.user_id).with_for_update()
+            )
+            user, _ = await self._principal(principal)
+            await rbac.require_permission(
+                self.session, user.id, rbac.PermissionCode.PROFILE_UPDATE_OWN
+            )
+            profile = await self.session.get(UserProfile, user.id)
+            if profile is None:
+                raise AuthConfigurationError()
+            profile.display_name = display_name
+            self._event(user.id, "auth.profile_updated")
+
+    async def update_preferences(
+        self, principal: Principal, language: str, notifications: bool
+    ) -> None:
+        async with self.session.begin():
+            await self.session.scalar(
+                select(User.id).where(User.id == principal.user_id).with_for_update()
+            )
+            user, _ = await self._principal(principal)
+            await rbac.require_permission(
+                self.session, user.id, rbac.PermissionCode.PROFILE_UPDATE_OWN
+            )
+            profile = await self.session.get(UserProfile, user.id)
+            if profile is None:
+                raise AuthConfigurationError()
+            profile.preferred_language = language
+            profile.notification_email_enabled = notifications
+            self._event(user.id, "auth.preferences_updated", {"language": language})
+
+    async def change_password(
+        self, principal: Principal, current_password: str, new_password: str
+    ) -> None:
+        hashed = await hash_password(new_password)
+        async with self.session.begin():
+            await self.session.scalar(
+                select(User.id).where(User.id == principal.user_id).with_for_update()
+            )
+            user, _ = await self._principal(principal)
+            await rbac.require_permission(
+                self.session, user.id, rbac.PermissionCode.PROFILE_UPDATE_OWN
+            )
+            if user.auth_provider != "local" or not await verify_password(
+                current_password, user.password_hash
+            ):
+                raise InvalidCurrentPassword()
+            user.password_hash = hashed
+            await self._revoke_sessions(user.id, "password_changed", except_id=principal.session_id)
+            self._event(user.id, "auth.password_changed")
+
+    async def request_email_change(
+        self, principal: Principal, email: str, current_password: str
+    ) -> None:
+        email = email.strip().casefold()
+        async with self.session.begin():
+            await self.session.scalar(
+                select(User.id).where(User.id == principal.user_id).with_for_update()
+            )
+            user, _ = await self._principal(principal)
+            await rbac.require_permission(
+                self.session, user.id, rbac.PermissionCode.PROFILE_UPDATE_OWN
+            )
+            if user.auth_provider != "local" or not await verify_password(
+                current_password, user.password_hash
+            ):
+                raise InvalidCurrentPassword()
+            if user.email.casefold() == email or await self.session.scalar(
+                select(User.id).where(User.email == email)
+            ):
+                raise AccountConflict()
+            now = self.clock()
+            await self.session.execute(
+                update(AuthActionToken)
+                .where(
+                    AuthActionToken.user_id == user.id,
+                    AuthActionToken.purpose == "change_email",
+                    AuthActionToken.used_at.is_(None),
+                )
+                .values(used_at=now)
+            )
+            token = new_token()
+            action = AuthActionToken(
+                user_id=user.id,
+                purpose="change_email",
+                target_email=email,
+                token_hash=token_hash(token),
+                created_at=now,
+                expires_at=now + timedelta(hours=24),
+            )
+            self.session.add(action)
+            await self.session.flush()
+            base = str(self.settings.auth_public_base_url).rstrip("/")
+            payload = json.dumps(
+                {
+                    "recipient": email,
+                    "subject": "SouPlas - confirmez votre nouvelle adresse",
+                    "body": "Confirmez votre nouvelle adresse electronique :\n"
+                    f"{base}/compte/changement-email#token={token}\n"
+                    "Ce lien expire dans 24 heures. Ignorez cet email si vous n'etes pas "
+                    "a l'origine de la demande.\n",
+                }
+            )
+            self.session.add(
+                AuthMail(
+                    action_token_id=action.id,
+                    next_attempt_at=now,
+                    payload_ciphertext=encrypt(self.settings, payload),
+                    created_at=now,
+                    expires_at=action.expires_at,
+                )
+            )
+            self._event(user.id, "auth.email_change_requested")
+
+    async def confirm_email_change(self, token: str) -> None:
+        try:
+            async with self.session.begin():
+                user, action = await self._action(token, "change_email")
+                if not self._active(user) or action.target_email is None:
+                    raise InvalidActionToken()
+                if await self.session.scalar(
+                    select(User.id).where(User.email == action.target_email)
+                ):
+                    raise AccountConflict()
+                user.email = action.target_email
+                user.email_verified_at = self.clock()
+                action.used_at = self.clock()
+                await self._revoke_sessions(user.id, "email_changed")
+                self._event(user.id, "auth.email_changed")
+        except IntegrityError as exc:
+            raise AccountConflict() from exc
+
+    async def request_deletion(self, principal: Principal, current_password: str) -> None:
+        async with self.session.begin():
+            await self.session.scalar(
+                select(User.id).where(User.id == principal.user_id).with_for_update()
+            )
+            user, _ = await self._principal(principal)
+            await rbac.require_permission(
+                self.session, user.id, rbac.PermissionCode.PROFILE_UPDATE_OWN
+            )
+            if user.auth_provider != "local" or not await verify_password(
+                current_password, user.password_hash
+            ):
+                raise InvalidCurrentPassword()
+            if user.deletion_requested_at is None:
+                user.deletion_requested_at = self.clock()
+                self._event(user.id, "auth.deletion_requested")
+
+    async def upload_avatar(self, principal: Principal, file: UploadFile) -> str:
+        async with self.session.begin():
+            user, _ = await self._principal(principal)
+            await rbac.require_permission(
+                self.session, user.id, rbac.PermissionCode.PROFILE_UPDATE_OWN
+            )
+        data = bytearray()
+        while chunk := await file.read(65536):
+            data.extend(chunk)
+            if len(data) > 5_000_000:
+                raise MediaTooLarge()
+        image, digest = await asyncio.to_thread(prepare_avatar, bytes(data), self.settings)
+        storage = LocalMediaStorage(self.settings.media_storage_path)
+        key = f"{uuid.uuid4().hex}.webp"
+        await asyncio.to_thread(storage.write, key, image)
+        try:
+            async with self.session.begin():
+                await self.session.scalar(
+                    select(User.id).where(User.id == principal.user_id).with_for_update()
+                )
+                user, _ = await self._principal(principal)
+                await rbac.require_permission(
+                    self.session, user.id, rbac.PermissionCode.PROFILE_UPDATE_OWN
+                )
+                profile = await self.session.get(UserProfile, user.id)
+                if profile is None:
+                    raise AuthConfigurationError()
+                old_key = profile.avatar_key
+                profile.avatar_key = key
+                profile.avatar_sha256 = digest
+                profile.avatar_size_bytes = len(image)
+                self._event(user.id, "auth.avatar_updated")
+            if old_key:
+                try:
+                    await asyncio.to_thread(storage.remove_failed_upload, old_key)
+                except OSError:
+                    pass  # The new avatar is committed; an old orphan can be cleaned later.
+            return f"/api/v1/auth/avatar/{principal.user_id}"
+        except BaseException:
+            await asyncio.to_thread(storage.remove_failed_upload, key)
+            raise
+
+    async def avatar(self, user_id: uuid.UUID) -> bytes:
+        async with self.session.begin():
+            user = await self.session.get(User, user_id)
+            profile = await self.session.get(UserProfile, user_id)
+            if (
+                user is None
+                or not self._active(user)
+                or profile is None
+                or not all((profile.avatar_key, profile.avatar_sha256, profile.avatar_size_bytes))
+            ):
+                raise AvatarNotFound()
+            key, digest, size = profile.avatar_key, profile.avatar_sha256, profile.avatar_size_bytes
+        assert key is not None and digest is not None and size is not None
+        return await asyncio.to_thread(
+            LocalMediaStorage(self.settings.media_storage_path).read, key, digest, size
+        )
 
     async def start_mfa(self, principal: Principal, password: str) -> str:
         async with self.session.begin():
@@ -693,8 +917,6 @@ class AuthService:
             )
             if existing is not None:
                 raise SuperAdminBootstrapRefused()
-            self.session.add(
-                UserRole(user_id=user.id, role_id=super_admin.id, assigned_by=user.id)
-            )
+            self.session.add(UserRole(user_id=user.id, role_id=super_admin.id, assigned_by=user.id))
             self._event(user.id, "auth.super_admin_bootstrapped", {"source": "local_operator"})
             return user.id

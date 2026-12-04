@@ -63,6 +63,7 @@ class User(TimestampMixin, Base):
     )
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         UniqueConstraint("auth_provider", "auth_subject", name="uq_users_auth_identity"),
@@ -83,6 +84,12 @@ class UserProfile(TimestampMixin, Base):
     preferred_language: Mapped[str] = mapped_column(
         String(5), nullable=False, default="fr", server_default="fr"
     )
+    notification_email_enabled: Mapped[bool] = mapped_column(
+        nullable=False, default=True, server_default=true()
+    )
+    avatar_key: Mapped[str | None] = mapped_column(String(40))
+    avatar_sha256: Mapped[str | None] = mapped_column(String(64))
+    avatar_size_bytes: Mapped[int | None] = mapped_column()
 
 
 class Role(Base):

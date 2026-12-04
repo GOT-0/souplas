@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -8,11 +8,13 @@ import { copy, languages, type Language } from '@/lib/locale'
 import { rubrics, taxonomyLabel } from '@/lib/taxonomy'
 import type { Me } from '@/lib/private-api'
 import { logout } from '@/app/(private)/compte/actions'
+import { accountHref } from '@/lib/account-language'
 
 export function SiteNavigation({ language, me, canAccessStudio = false }: { language: Language; me: Me | null; canAccessStudio?: boolean }) {
   const pathname = usePathname()
   const [articleLanguages, setArticleLanguages] = useState<Partial<Record<Language, string>>>({})
   const [menuOpen, setMenuOpen] = useState(false)
+  const profileRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
     const encoded = document.querySelector<HTMLElement>('[data-language-paths]')?.dataset.languagePaths
     if (!encoded) { setArticleLanguages({}); return }
@@ -21,10 +23,17 @@ export function SiteNavigation({ language, me, canAccessStudio = false }: { lang
   }, [pathname])
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false)
+      if (event.key === 'Escape') {
+        setMenuOpen(false)
+        profileRef.current?.removeAttribute('open')
+      }
+    }
+    const closeOutside = (event: MouseEvent) => {
+      if (profileRef.current && !profileRef.current.contains(event.target as Node)) profileRef.current.removeAttribute('open')
     }
     document.addEventListener('keydown', closeOnEscape)
-    return () => document.removeEventListener('keydown', closeOnEscape)
+    document.addEventListener('click', closeOutside)
+    return () => { document.removeEventListener('keydown', closeOnEscape); document.removeEventListener('click', closeOutside) }
   }, [])
   const homeHref = `/${language}`
   const articlesHref = `/${language}/articles`
@@ -94,16 +103,16 @@ export function SiteNavigation({ language, me, canAccessStudio = false }: { lang
           <span aria-hidden="true">⌕</span>
         </button>
       </form>
-      {me ? <details className="site-nav__profile" key={`profile-${pathname}`}>
+      {me ? <details ref={profileRef} className="site-nav__profile" key={`profile-${pathname}`}>
         <summary aria-label={language === 'en' ? 'Account menu' : language === 'ht' ? 'Meni kont' : 'Menu du compte'}>
-          {me.avatar_url?.startsWith('/api/v1/media/') ? <img src={me.avatar_url} alt="" /> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>}
+          {me.avatar_url?.startsWith('/api/v1/auth/avatar/') || me.avatar_url?.startsWith('/api/v1/media/') ? <img src={me.avatar_url} alt="" /> : <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg>}
         </summary>
-        <div className="site-nav__profile-menu">
+        <div className="site-nav__profile-menu" onClick={(event) => { if ((event.target as HTMLElement).closest('a, button')) profileRef.current?.removeAttribute('open') }}>
           <span>{me.display_name}</span>
           {canAccessStudio ? <Link className="site-nav__studio-link" href="/redaction">{language === 'en' ? 'Editorial workspace' : language === 'ht' ? 'Espas redaksyon' : 'Espace rédaction'} <span aria-hidden="true">↗</span></Link> : null}
-          <Link href="/compte/profil">{language === 'en' ? 'My profile' : language === 'ht' ? 'Pwofil mwen' : 'Mon profil'}</Link>
-          <Link href="/compte/parametres">{language === 'en' ? 'Account settings' : language === 'ht' ? 'Paramèt kont' : 'Paramètres du compte'}</Link>
-          <form action={logout}><button type="submit">{language === 'en' ? 'Sign out' : language === 'ht' ? 'Dekonekte' : 'Déconnexion'}</button></form>
+          <Link href={accountHref('profil', language)}>{language === 'en' ? 'My profile' : language === 'ht' ? 'Pwofil mwen' : 'Mon profil'}</Link>
+          <Link href={accountHref('parametres', language)}>{language === 'en' ? 'Account settings' : language === 'ht' ? 'Paramèt kont' : 'Paramètres du compte'}</Link>
+          <form action={logout.bind(null, language)}><button type="submit">{language === 'en' ? 'Sign out' : language === 'ht' ? 'Dekonekte' : 'Déconnexion'}</button></form>
         </div>
       </details> : <Link className="site-nav__account" href="/compte/connexion">
         {language === 'en' ? 'Sign in' : language === 'ht' ? 'Konekte' : 'Connexion'}

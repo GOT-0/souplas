@@ -27,7 +27,7 @@ export default async function OwnCommentsPage({ searchParams }: Props) {
     <p className="eyebrow">Votre espace lecteur</p>
     <h1>Mes commentaires</h1>
     <p>Retrouvez vos messages et leur état. Toute modification repasse par la modération avant publication.</p>
-    <nav className="account-links" aria-label="Compte lecteur"><Link href="/fr">Lire SouPlas</Link><form action={logout}><button className="text-button">Se déconnecter</button></form></nav>
+    <nav className="account-links" aria-label="Compte lecteur"><Link href="/fr">Lire SouPlas</Link><form action={logout.bind(null, me.preferred_language ?? 'fr')}><button className="text-button">Se déconnecter</button></form></nav>
     {result && result in results ? <p className={result === 'updated' || result === 'deleted' ? 'form-notice' : 'form-notice form-notice--error'} role={result === 'updated' || result === 'deleted' ? 'status' : 'alert'}>{results[result]}</p> : null}
     <section className="workspace-panel" aria-labelledby="own-comments-title">
       <h2 id="own-comments-title">Commentaires</h2>

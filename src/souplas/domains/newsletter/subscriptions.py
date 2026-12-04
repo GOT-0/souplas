@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from souplas.domains.auth.errors import RateLimited
 from souplas.domains.auth.security import encrypt, new_token, token_hash
-from souplas.domains.auth.service import AuthService
+from souplas.domains.auth.service import AuthService, Principal
 from souplas.domains.newsletter.errors import NewsletterInvalidToken
 from souplas.models.newsletter import (
     NewsletterConfirmation,
@@ -203,20 +203,50 @@ class SubscriptionService:
             )
             if subscriber is None:
                 raise NewsletterInvalidToken()
-            if subscriber.status == "unsubscribed":
-                return
-            now = self.auth.clock()
-            subscriber.status, subscriber.unsubscribed_at = "unsubscribed", now
-            subscriber.unsubscribe_ciphertext = None
-            subscriber.version += 1
-            subscriber.generation += 1
-            await self.session.execute(
-                update(NewsletterConfirmation)
-                .where(
-                    NewsletterConfirmation.subscriber_id == subscriber.id,
-                    NewsletterConfirmation.used_at.is_(None),
-                )
-                .values(used_at=now)
+            await self._unsubscribe_record(subscriber)
+
+    async def _unsubscribe_record(self, subscriber: NewsletterSubscriber) -> None:
+        if subscriber.status == "unsubscribed":
+            return
+        now = self.auth.clock()
+        subscriber.status, subscriber.unsubscribed_at = "unsubscribed", now
+        subscriber.unsubscribe_ciphertext = None
+        subscriber.version += 1
+        subscriber.generation += 1
+        await self.session.execute(
+            update(NewsletterConfirmation)
+            .where(
+                NewsletterConfirmation.subscriber_id == subscriber.id,
+                NewsletterConfirmation.used_at.is_(None),
             )
-            await self._discard(subscriber.id)
-            await self._event(subscriber, "subscription.unsubscribed")
+            .values(used_at=now)
+        )
+        await self._discard(subscriber.id)
+        await self._event(subscriber, "subscription.unsubscribed")
+
+    async def account_status(self, principal: Principal) -> dict[str, str | None]:
+        me = await self.auth.me(principal)
+        async with self.session.begin():
+            subscriber = await self.session.scalar(
+                select(NewsletterSubscriber).where(NewsletterSubscriber.email == me.email)
+            )
+            return {
+                "status": subscriber.status if subscriber else None,
+                "language": subscriber.language if subscriber else None,
+            }
+
+    async def account_subscribe(self, principal: Principal) -> dict[str, str | None]:
+        me = await self.auth.me(principal)
+        await self.subscribe(me.email, me.preferred_language)
+        return await self.account_status(principal)
+
+    async def account_unsubscribe(self, principal: Principal) -> None:
+        me = await self.auth.me(principal)
+        async with self.session.begin():
+            subscriber = await self.session.scalar(
+                select(NewsletterSubscriber)
+                .where(NewsletterSubscriber.email == me.email)
+                .with_for_update()
+            )
+            if subscriber is not None:
+                await self._unsubscribe_record(subscriber)

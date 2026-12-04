@@ -8,6 +8,21 @@ class InvalidActionToken(AuthError):
     message = "Jeton invalide ou expire."
 
 
+class InvalidCurrentPassword(AuthError):
+    status_code = 400
+    message = "Mot de passe actuel incorrect."
+
+
+class AccountConflict(AuthError):
+    status_code = 409
+    message = "Cette adresse electronique est deja utilisee ou inchangée."
+
+
+class AvatarNotFound(AuthError):
+    status_code = 404
+    message = "Photo de profil introuvable."
+
+
 class MFARequired(AuthError):
     message = "Un code MFA est requis."
 

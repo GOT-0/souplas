@@ -8,6 +8,7 @@ export async function AccountNotice({ searchParams }: { searchParams: Promise<Re
   if (params.envoye) return <p className="form-notice" role="status">Si la demande est applicable, un email sera envoyé. Vérifiez aussi les courriers indésirables.</p>
   if (params.verification) return <p className="form-notice" role="status">Adresse vérifiée. Vous pouvez vous connecter.</p>
   if (params.reinitialise) return <p className="form-notice" role="status">Mot de passe réinitialisé. Connectez-vous.</p>
+  if (params.email_change) return <p className="form-notice" role="status">Nouvelle adresse confirmée. Reconnectez-vous avec cette adresse.</p>
   return null
 }
 

@@ -1,8 +1,9 @@
 'use server'
 
 import { redirect } from 'next/navigation'
-import { actionApi, api, clearSession, errorMessage, writeSession, type Me, type SessionTokens } from '@/lib/private-api'
+import { actionApi, api, ApiError, clearSession, errorMessage, writeSession, type Me, type SessionTokens } from '@/lib/private-api'
 import { safeArticleReturn } from '@/lib/article-return'
+import { isLanguage, type Language } from '@/lib/locale'
 import { canEnter } from '@/lib/workspace'
 
 function field(data: FormData, name: string): string { return String(data.get(name) ?? '').trim() }
@@ -36,10 +37,117 @@ export async function login(data: FormData) {
   redirect(canEnter(me) ? '/redaction' : returnTo ?? '/compte/commentaires')
 }
 
-export async function logout() {
+export async function logout(languageOrData?: Language | FormData) {
+  const language = typeof languageOrData === 'string' && isLanguage(languageOrData) ? languageOrData : 'fr'
   try { await actionApi('/auth/logout', { method: 'POST' }) } catch { /* Clear the browser session regardless. */ }
   await clearSession()
-  redirect('/compte/connexion')
+  redirect(`/${language}`)
+}
+
+function accountLanguage(data: FormData): Language {
+  const value = field(data, 'language')
+  return isLanguage(value) ? value : 'fr'
+}
+
+function accountDestination(page: 'profil' | 'parametres', language: Language, key: string, value: string): string {
+  const query = new URLSearchParams({ lang: language, [key]: value })
+  return `/compte/${page}?${query}`
+}
+
+function accountError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 400 && error.detail === 'Mot de passe actuel incorrect.') return 'password'
+    if (error.status === 409) return 'conflict'
+    if (error.status === 413) return 'size'
+    if (error.status === 422) return 'invalid'
+    if (error.status === 401) return 'session'
+  }
+  return 'unavailable'
+}
+
+async function accountAction(page: 'profil' | 'parametres', data: FormData, success: string, operation: () => Promise<unknown>) {
+  const language = accountLanguage(data)
+  try { await operation() }
+  catch (error) { redirect(accountDestination(page, language, 'error', accountError(error))) }
+  redirect(accountDestination(page, language, 'notice', success))
+}
+
+export async function updateProfile(data: FormData) {
+  await accountAction('profil', data, 'profile', () => actionApi('/auth/me', {
+    method: 'PATCH', body: JSON.stringify({ display_name: field(data, 'display_name') }),
+  }))
+}
+
+export async function uploadAvatar(data: FormData) {
+  await accountAction('profil', data, 'avatar', async () => {
+    const file = data.get('avatar')
+    if (!file || typeof file === 'string' || file.size === 0 || file.size > 5_000_000) {
+      throw new ApiError(file && typeof file !== 'string' && file.size > 5_000_000 ? 413 : 422)
+    }
+    const body = new FormData()
+    body.set('file', file)
+    await actionApi('/auth/avatar', { method: 'POST', body })
+  })
+}
+
+export async function updatePreferences(data: FormData) {
+  const language = accountLanguage(data)
+  const preferred = field(data, 'preferred_language')
+  try {
+    await actionApi('/auth/preferences', {
+      method: 'PATCH', body: JSON.stringify({
+        preferred_language: preferred,
+        notification_email_enabled: data.get('notification_email_enabled') === 'on',
+      }),
+    })
+  } catch (error) { redirect(accountDestination('parametres', language, 'error', accountError(error))) }
+  redirect(accountDestination('parametres', isLanguage(preferred) ? preferred : language, 'notice', 'preferences'))
+}
+
+export async function changePassword(data: FormData) {
+  await accountAction('parametres', data, 'password', async () => {
+    if (raw(data, 'password') !== raw(data, 'confirm_password')) throw new ApiError(422)
+    await actionApi('/auth/change-password', { method: 'POST', body: JSON.stringify({
+      current_password: raw(data, 'current_password'), password: raw(data, 'password'),
+      confirm_password: raw(data, 'confirm_password'),
+    }) })
+  })
+}
+
+export async function changeEmail(data: FormData) {
+  const language = accountLanguage(data)
+  let result: { email_configured: boolean }
+  try {
+    result = await actionApi<{ email_configured: boolean }>('/auth/change-email', {
+      method: 'POST', body: JSON.stringify({
+        email: field(data, 'email'), current_password: raw(data, 'current_password'),
+      }),
+    })
+  } catch (error) { redirect(accountDestination('parametres', language, 'error', accountError(error))) }
+  redirect(accountDestination('parametres', language, 'notice', result.email_configured ? 'email' : 'email_smtp'))
+}
+
+export async function subscribeAccount(data: FormData) {
+  await accountAction('parametres', data, 'newsletter', () => actionApi('/newsletter/account', { method: 'POST' }))
+}
+
+export async function unsubscribeAccount(data: FormData) {
+  await accountAction('parametres', data, 'newsletter_off', () => actionApi('/newsletter/account', { method: 'DELETE' }))
+}
+
+export async function requestDeletion(data: FormData) {
+  await accountAction('parametres', data, 'deletion', () => actionApi('/auth/deletion-request', {
+    method: 'POST', body: JSON.stringify({
+      current_password: raw(data, 'current_password'), confirmation: field(data, 'confirmation'),
+    }),
+  }))
+}
+
+export async function confirmEmailChange(data: FormData) {
+  try { await api('/auth/confirm-email-change', { method: 'POST', body: JSON.stringify({ token: field(data, 'token') }) }) }
+  catch (error) { fail('/compte/changement-email', error) }
+  await clearSession()
+  redirect('/compte/connexion?email_change=1')
 }
 
 export async function verify(data: FormData) {

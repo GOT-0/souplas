@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse
 
 from souplas.api.dependencies import CurrentPrincipal, NewsletterDomain, SubscriptionDomain
@@ -20,6 +20,26 @@ from souplas.schemas.newsletter import (
 )
 
 router = APIRouter()
+
+
+@router.get("/account")
+async def account_subscription(
+    service: SubscriptionDomain, principal: CurrentPrincipal
+) -> dict[str, str | None]:
+    return await service.account_status(principal)
+
+
+@router.post("/account", status_code=202)
+async def account_subscribe(
+    service: SubscriptionDomain, principal: CurrentPrincipal
+) -> dict[str, str | None]:
+    return await service.account_subscribe(principal)
+
+
+@router.delete("/account", status_code=204)
+async def account_unsubscribe(service: SubscriptionDomain, principal: CurrentPrincipal) -> Response:
+    await service.account_unsubscribe(principal)
+    return Response(status_code=204)
 
 
 async def public_limit(request: Request, service: SubscriptionDomain) -> None:

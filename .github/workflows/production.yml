@@ -63,6 +63,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:smoke
       - run: npm run test:session-production
+      - run: npm run test:account
       - run: docker build --target runtime -t souplas-web-ci .
 
   deploy:

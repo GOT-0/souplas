@@ -4,7 +4,7 @@ import { has, protectedApi, type Me } from './private-api'
 
 const editorialPermissions = ['reporting.propose', 'reporting.read_all', 'publications.read', 'media.upload', 'roles.assign', 'users.read', 'comments.moderate', 'analytics.read', 'audit.read', 'newsletter.read', 'newsletter.subscribers.read', 'advertising.read']
 
-export async function requireMe(returnTo?: '/compte/commentaires' | '/redaction' | `/redaction/${string}`): Promise<Me> {
+export async function requireMe(returnTo?: '/compte/commentaires' | '/compte/profil' | '/compte/parametres' | '/redaction' | `/redaction/${string}`): Promise<Me> {
   return protectedApi<Me>('/auth/me', {}, returnTo)
 }
 

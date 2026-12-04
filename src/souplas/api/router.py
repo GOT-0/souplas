@@ -17,6 +17,7 @@ from souplas.api.routes import (
 api_router = APIRouter()
 api_router.include_router(health.router, prefix="/health", tags=["health"])
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
+api_router.include_router(auth.avatar_router, prefix="/auth", tags=["auth"])
 api_router.include_router(identity.router, prefix="/identity", tags=["identity"])
 api_router.include_router(reporting.router, prefix="/reporting", tags=["reporting"])
 api_router.include_router(editorial.router, prefix="/editorial", tags=["editorial"])

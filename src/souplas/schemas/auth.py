@@ -1,6 +1,7 @@
 import re
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -82,6 +83,37 @@ class ResetPasswordInput(PasswordInput):
     token: SecretStr = Field(min_length=20, max_length=200)
 
 
+class ProfileUpdateInput(AuthInput):
+    display_name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("display_name")
+    @classmethod
+    def trim_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Le nom est obligatoire.")
+        return value
+
+
+class PreferencesInput(AuthInput):
+    preferred_language: Literal["fr", "ht", "en"]
+    notification_email_enabled: bool
+
+
+class EmailChangeInput(AuthInput):
+    email: EmailStr
+    current_password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class PasswordChangeInput(PasswordInput):
+    current_password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class DeletionRequestInput(AuthInput):
+    current_password: SecretStr = Field(min_length=1, max_length=128)
+    confirmation: Literal["SUPPRIMER"]
+
+
 class MFAConfirmInput(AuthInput):
     code: SecretStr = Field(min_length=6, max_length=6)
 
@@ -112,6 +144,11 @@ class MeResponse(BaseModel):
     permissions: list[str]
     mfa_enabled: bool
     mfa_required: bool
+    created_at: datetime
+    preferred_language: Literal["fr", "ht", "en"]
+    notification_email_enabled: bool
+    avatar_url: str | None
+    deletion_requested_at: datetime | None
 
 
 class MFAStartResponse(BaseModel):

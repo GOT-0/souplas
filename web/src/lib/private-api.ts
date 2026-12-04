@@ -7,7 +7,7 @@ import { proxyClientAddress } from './client-address'
 import { safeSessionTarget } from './session-target'
 
 export type SessionTokens = { access_token: string; refresh_token: string; expires_in: number }
-export type Me = { id: string; email: string; display_name: string; status: string; email_verified: boolean; permissions: string[]; avatar_url?: string | null }
+export type Me = { id: string; email: string; display_name: string; status: string; email_verified: boolean; permissions: string[]; avatar_url?: string | null; created_at?: string; preferred_language?: 'fr' | 'ht' | 'en'; notification_email_enabled?: boolean; deletion_requested_at?: string | null }
 export type Proposal = { id: string; author_id: string; title: string; summary: string; location: string | null; status: string; version: number }
 export type Report = { id: string; proposal_id: string; created_by: string; title: string; body?: string; language: string; status: string; version: number; sources?: { label: string; url: string | null; notes: string | null }[] }
 export type ReportingEvent = { id: string; actor_id: string; action: string; details: Record<string, unknown>; occurred_at: string }

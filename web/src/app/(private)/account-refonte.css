@@ -31,6 +31,16 @@
 .account-overview__heading { border-bottom: 1px solid #e5e5e5; }
 .account-overview__card, .account-overview__links a { border-color: #e5e5e5; }
 .account-overview__avatar { color: #111; background: #f8f8f8; border-color: #e5e5e5; }
+.account-overview__avatar { overflow: hidden; }
+.account-overview__avatar img { width: 100%; height: 100%; object-fit: cover; }
+.account-overview__card--wide { grid-column: 1 / -1; }
+.account-form { margin-top: 20px; }
+.account-form label { min-width: 0; }
+.account-form input[type='file'] { padding: 10px; max-width: 100%; }
+.account-form .checkbox-label { display: flex; align-items: flex-start; gap: 10px; line-height: 1.45; }
+.account-form .checkbox-label input { margin-top: 3px; flex: none; accent-color: #bd0717; }
+.account-form__help { margin: 0; font-size: 13px; }
+.account-form .primary-button, .account-form .secondary-button { justify-self: start; }
 .reader-account .workspace-panel { border-color: #e5e5e5; box-shadow: none; }
 @media (max-width: 700px) {
   .account-frame { width: calc(100% - 32px); margin-block: 32px 64px; }
@@ -38,4 +48,6 @@
   .account-intro p:not(.eyebrow) { font-size: 16px; }
   .account-card { padding: 24px 20px; }
   .private-body:has(:is(.account-frame, .account-overview, .reader-account)) .private-topbar { height: 68px; }
+  .account-overview__card--wide { grid-column: auto; }
+  .account-form .primary-button, .account-form .secondary-button { width: 100%; justify-content: center; }
 }

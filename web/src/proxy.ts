@@ -6,4 +6,4 @@ export function proxy(request: NextRequest) {
   return NextResponse.next({ request: { headers } })
 }
 
-export const config = { matcher: '/redaction/:path*' }
+export const config = { matcher: ['/redaction/:path*', '/compte/profil', '/compte/parametres', '/compte/commentaires', '/fr/:path*', '/ht/:path*', '/en/:path*'] }

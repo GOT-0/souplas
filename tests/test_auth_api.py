@@ -1,17 +1,22 @@
+import io
+import json
 import uuid
 from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from PIL import Image
 from sqlalchemy import select, update
 
 from conftest import AuthDatabase
 from souplas.api.dependencies import get_auth_service
 from souplas.api.routes import auth as auth_routes
+from souplas.domains.auth.security import decrypt, hash_password
 from souplas.domains.auth.service import AuthService
 from souplas.main import create_app
 from souplas.models.auth import AuthEvent
-from souplas.models.identity import User
+from souplas.models.identity import User, UserProfile, UserStatus
+from souplas.models.newsletter import NewsletterDelivery, NewsletterSubscriberEvent
 
 PASSWORD = "Example password for API tests 1234"
 
@@ -68,9 +73,7 @@ async def test_http_new_reader_can_login_before_optional_email_verification(
         },
     )
     assert registered.status_code == 202
-    login = await client.post(
-        "/api/v1/auth/login", json={"email": email, "password": PASSWORD}
-    )
+    login = await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
     assert login.status_code == 200 and not login.json()["mfa_required"]
     headers = {"Authorization": "Bearer " + login.json()["access_token"]}
     me = (await client.get("/api/v1/auth/me", headers=headers)).json()
@@ -107,6 +110,254 @@ async def test_http_registration_login_me_refresh_logout(
     headers = {"Authorization": "Bearer " + refreshed.json()["access_token"]}
     assert (await client.post("/api/v1/auth/logout", headers=headers)).status_code == 204
     assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 401
+
+
+async def test_account_profile_preferences_and_avatar_persist(
+    client: AsyncClient, auth_db: AuthDatabase
+) -> None:
+    email = await signup(client, auth_db)
+    pair = (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    ).json()
+    headers = {"Authorization": "Bearer " + pair["access_token"]}
+    me = (await client.get("/api/v1/auth/me", headers=headers)).json()
+    assert me["created_at"] and me["preferred_language"] == "fr"
+    assert me["notification_email_enabled"] and me["avatar_url"] is None
+    assert (
+        await client.patch(
+            "/api/v1/auth/me", headers=headers, json={"display_name": "  Marie Lectrice  "}
+        )
+    ).status_code == 204
+    assert (
+        await client.patch(
+            "/api/v1/auth/preferences",
+            headers=headers,
+            json={"preferred_language": "ht", "notification_email_enabled": False},
+        )
+    ).status_code == 204
+    changed = (await client.get("/api/v1/auth/me", headers=headers)).json()
+    assert changed["display_name"] == "Marie Lectrice"
+    assert changed["preferred_language"] == "ht" and not changed["notification_email_enabled"]
+    assert (
+        await client.patch(
+            "/api/v1/auth/preferences",
+            headers=headers,
+            json={"preferred_language": "xx", "notification_email_enabled": True},
+        )
+    ).status_code == 422
+
+    output = io.BytesIO()
+    Image.new("RGB", (900, 600), "red").save(output, format="PNG")
+    uploaded = await client.post(
+        "/api/v1/auth/avatar",
+        headers=headers,
+        files={"file": ("avatar.png", output.getvalue(), "image/png")},
+    )
+    assert uploaded.status_code == 201
+    avatar_url = uploaded.json()["avatar_url"]
+    image = await client.get(avatar_url)
+    assert image.status_code == 200 and image.headers["content-type"] == "image/webp"
+    with Image.open(io.BytesIO(image.content)) as decoded:
+        assert decoded.width <= 512 and decoded.height <= 512
+    assert (await client.get("/api/v1/auth/me", headers=headers)).json()["avatar_url"] == avatar_url
+    invalid = await client.post(
+        "/api/v1/auth/avatar",
+        headers=headers,
+        files={"file": ("bad.png", b"not an image", "image/png")},
+    )
+    assert invalid.status_code == 422
+    assert (await client.get(avatar_url)).status_code == 200
+    assert {"auth.profile_updated", "auth.preferences_updated", "auth.avatar_updated"}.issubset(
+        set(await auth_db.connection.scalars(select(AuthEvent.action)))
+    )
+
+
+async def test_account_password_and_verified_email_change(
+    client: AsyncClient, auth_db: AuthDatabase
+) -> None:
+    email = await signup(client, auth_db)
+    first = (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    ).json()
+    second = (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    ).json()
+    headers = {"Authorization": "Bearer " + first["access_token"]}
+    new_password = "A new sufficiently long password 1234"
+    bad = await client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": "incorrect",
+            "password": new_password,
+            "confirm_password": new_password,
+        },
+    )
+    assert bad.status_code == 400 and "incorrect" not in bad.text
+    changed = await client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={
+            "current_password": PASSWORD,
+            "password": new_password,
+            "confirm_password": new_password,
+        },
+    )
+    assert changed.status_code == 204
+    assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 200
+    assert (
+        await client.get(
+            "/api/v1/auth/me", headers={"Authorization": "Bearer " + second["access_token"]}
+        )
+    ).status_code == 401
+    assert (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    ).status_code == 401
+    assert (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": new_password})
+    ).status_code == 200
+
+    new_email = f"changed-{uuid.uuid4()}@example.org"
+    requested = await client.post(
+        "/api/v1/auth/change-email",
+        headers=headers,
+        json={"email": new_email, "current_password": new_password},
+    )
+    assert requested.status_code == 202
+    assert (await client.get("/api/v1/auth/me", headers=headers)).json()["email"] == email
+    token = await auth_db.latest_token()
+    assert (
+        await client.post("/api/v1/auth/confirm-email-change", json={"token": token})
+    ).status_code == 204
+    assert (
+        await client.post("/api/v1/auth/confirm-email-change", json={"token": token})
+    ).status_code == 400
+    assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 401
+    assert (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": new_password})
+    ).status_code == 401
+    assert (
+        await client.post("/api/v1/auth/login", json={"email": new_email, "password": new_password})
+    ).status_code == 200
+    assert {"auth.password_changed", "auth.email_change_requested", "auth.email_changed"}.issubset(
+        set(await auth_db.connection.scalars(select(AuthEvent.action)))
+    )
+
+
+async def test_account_newsletter_and_deletion_request(
+    client: AsyncClient, auth_db: AuthDatabase
+) -> None:
+    email = await signup(client, auth_db)
+    pair = (
+        await client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+    ).json()
+    headers = {"Authorization": "Bearer " + pair["access_token"]}
+    assert (await client.get("/api/v1/newsletter/account", headers=headers)).json()[
+        "status"
+    ] is None
+    assert (await client.post("/api/v1/newsletter/account", headers=headers)).status_code == 202
+    assert (await client.get("/api/v1/newsletter/account", headers=headers)).json()[
+        "status"
+    ] == "pending"
+    payload = await auth_db.connection.scalar(
+        select(NewsletterDelivery.payload_ciphertext)
+        .where(NewsletterDelivery.kind == "confirmation")
+        .order_by(NewsletterDelivery.created_at.desc())
+        .limit(1)
+    )
+    assert payload
+    token = json.loads(decrypt(auth_db.settings, payload))["body"].split("#", 1)[1].strip()
+    assert (
+        await client.post("/api/v1/newsletter/confirm", json={"token": token})
+    ).status_code == 200
+    assert (await client.get("/api/v1/newsletter/account", headers=headers)).json()[
+        "status"
+    ] == "active"
+    assert (await client.delete("/api/v1/newsletter/account", headers=headers)).status_code == 204
+    assert (await client.get("/api/v1/newsletter/account", headers=headers)).json()[
+        "status"
+    ] == "unsubscribed"
+    assert "subscription.unsubscribed" in set(
+        await auth_db.connection.scalars(select(NewsletterSubscriberEvent.action))
+    )
+
+    assert (
+        await client.post(
+            "/api/v1/auth/deletion-request",
+            headers=headers,
+            json={"current_password": "wrong", "confirmation": "SUPPRIMER"},
+        )
+    ).status_code == 400
+    assert (
+        await client.post(
+            "/api/v1/auth/deletion-request",
+            headers=headers,
+            json={"current_password": PASSWORD, "confirmation": "wrong"},
+        )
+    ).status_code == 422
+    assert (
+        await client.post(
+            "/api/v1/auth/deletion-request",
+            headers=headers,
+            json={"current_password": PASSWORD, "confirmation": "SUPPRIMER"},
+        )
+    ).status_code == 204
+    assert (await client.get("/api/v1/auth/me", headers=headers)).json()["deletion_requested_at"]
+    assert (
+        await client.post(
+            "/api/v1/auth/deletion-request",
+            headers=headers,
+            json={"current_password": PASSWORD, "confirmation": "SUPPRIMER"},
+        )
+    ).status_code == 204
+    assert list(
+        await auth_db.connection.scalars(
+            select(AuthEvent.action).where(AuthEvent.action == "auth.deletion_requested")
+        )
+    ) == ["auth.deletion_requested"]
+
+
+async def test_account_updates_require_profile_permission(
+    client: AsyncClient, auth_db: AuthDatabase
+) -> None:
+    user_id = uuid.uuid4()
+    await auth_db.connection.execute(
+        User.__table__.insert().values(
+            id=user_id,
+            email=f"no-role-{user_id}@example.org",
+            password_hash=await hash_password(PASSWORD),
+            status=UserStatus.ACTIVE,
+        )
+    )
+    await auth_db.connection.execute(
+        UserProfile.__table__.insert().values(
+            user_id=user_id,
+            display_name="No role",
+        )
+    )
+    pair = (
+        await client.post(
+            "/api/v1/auth/login",
+            json={"email": f"no-role-{user_id}@example.org", "password": PASSWORD},
+        )
+    ).json()
+    headers = {"Authorization": "Bearer " + pair["access_token"]}
+    assert (
+        await client.patch("/api/v1/auth/me", headers=headers, json={"display_name": "Denied"})
+    ).status_code == 403
+    assert (await client.post("/api/v1/newsletter/account", headers=headers)).status_code == 403
+    assert (
+        await client.post(
+            "/api/v1/auth/deletion-request",
+            headers=headers,
+            json={"current_password": PASSWORD, "confirmation": "SUPPRIMER"},
+        )
+    ).status_code == 403
+    assert (
+        await auth_db.connection.scalar(
+            select(UserProfile.display_name).where(UserProfile.user_id == user_id)
+        )
+    ) == "No role"
 
 
 async def test_http_duplicates_unknown_email_and_bad_credentials_are_generic(

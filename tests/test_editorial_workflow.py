@@ -24,6 +24,8 @@ from souplas.schemas.editorial import (
     PublicationRestore,
     PublicationReview,
     TranslationUpdate,
+    WithdrawalCreate,
+    WithdrawalDecision,
 )
 from test_editorial import publication
 
@@ -118,6 +120,61 @@ async def test_release_requires_approval_and_preserves_decision_history(
         assert public.available_languages == {"fr": "acces-eau"}
         assert "Notes originales" not in public.model_dump_json()
     assert await auth_db.connection.scalar(select(LiveTranslation.version)) == 3
+
+
+async def test_pending_withdrawal_survives_republication_and_audit_failure(
+    auth_db: AuthDatabase,
+    reporting_actors: ReportingActors,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    actors = reporting_actors
+    article = await released(auth_db, actors)
+    async with auth_db.service() as auth:
+        service = EditorialService(auth)
+        request = await service.request_withdrawal(
+            actors.admin.principal,
+            article.id,
+            WithdrawalCreate(
+                expected_version=article.version, reason="Vérifier", request_id=uuid.uuid4()
+            ),
+        )
+        draft = await service.reopen(
+            actors.editor.principal,
+            article.id,
+            PublicationAction(expected_version=article.version, reason="Corriger"),
+        )
+        submitted = await service.submit(actors.editor.principal, article.id, draft.version)
+        reviewed = await service.review(
+            actors.admin.principal,
+            article.id,
+            PublicationReview(expected_version=submitted.version, decision="approve"),
+        )
+        updated = await service.publish(actors.super_admin.principal, article.id, reviewed.version)
+        decision = WithdrawalDecision(
+            expected_version=updated.version, decision="accept", reason="Archiver"
+        )
+
+        async def fail_after_flush(*args, **kwargs):
+            await auth.session.flush()
+            raise RuntimeError("audit indisponible")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_record", fail_after_flush)
+            with pytest.raises(RuntimeError, match="audit indisponible"):
+                await service.decide_withdrawal(
+                    actors.super_admin.principal, article.id, request.id, decision
+                )
+        assert (
+            await service.get(actors.admin.principal, article.id)
+        ).published_version == updated.published_version
+        pending = await service.withdrawals(actors.admin.principal, article.id, "pending", 10, 0)
+        assert len(pending) == 1 and pending[0].public_version == article.published_version
+        accepted = await service.decide_withdrawal(
+            actors.super_admin.principal, article.id, request.id, decision
+        )
+        assert (
+            accepted.decision_public_version == updated.published_version != request.public_version
+        )
 
 
 async def test_drafts_and_approved_articles_are_not_public(

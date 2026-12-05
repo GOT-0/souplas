@@ -1,5 +1,5 @@
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query
 
@@ -22,6 +22,10 @@ from souplas.schemas.editorial import (
     TranslationResponse,
     TranslationUpdate,
     VersionInput,
+    WithdrawalCreate,
+    WithdrawalDecision,
+    WithdrawalListItem,
+    WithdrawalResponse,
 )
 from souplas.schemas.media import MediaAttach, MediaPlacement
 
@@ -29,6 +33,46 @@ router = APIRouter()
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 RevisionVersion = Annotated[int, Path(ge=1)]
+
+
+@router.get("/withdrawal-requests", response_model=list[WithdrawalListItem])
+async def withdrawal_requests(
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+    publication_id: uuid.UUID | None = None,
+    status: Literal["pending", "accepted", "refused"] | None = None,
+    limit: Limit = 20,
+    offset: Offset = 0,
+) -> list[WithdrawalListItem]:
+    return await service.withdrawals(principal, publication_id, status, limit, offset)
+
+
+@router.post(
+    "/publications/{publication_id}/withdrawal-requests",
+    response_model=WithdrawalResponse,
+    status_code=201,
+)
+async def request_withdrawal(
+    publication_id: uuid.UUID,
+    body: WithdrawalCreate,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> WithdrawalResponse:
+    return await service.request_withdrawal(principal, publication_id, body)
+
+
+@router.post(
+    "/publications/{publication_id}/withdrawal-requests/{request_id}/decision",
+    response_model=WithdrawalResponse,
+)
+async def decide_withdrawal(
+    publication_id: uuid.UUID,
+    request_id: uuid.UUID,
+    body: WithdrawalDecision,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> WithdrawalResponse:
+    return await service.decide_withdrawal(principal, publication_id, request_id, body)
 
 
 @router.get("/publications", response_model=list[PublicationSummary])

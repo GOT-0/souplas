@@ -61,6 +61,25 @@ export async function workspaceAction(data: FormData): Promise<void> {
       const endpoint = kind === 'publication-submit' ? 'submit' : kind === 'publication-publish' ? 'publish' : 'review'
       const payload = endpoint === 'review' ? { expected_version: version(data), decision: kind === 'publication-approve' ? 'approve' : 'request_changes', reason: value(data, 'reason') || null } : { expected_version: version(data) }
       await actionApi(`/editorial/publications/${publicationId}/${endpoint}`, json('POST', payload))
+    } else if (['withdrawal-request', 'withdrawal-accept', 'withdrawal-refuse', 'publication-withdraw'].includes(kind)) {
+      const publicationId = id(data, 'id')
+      target = `/redaction/publications/${publicationId}`
+      const endpoint = `/editorial/publications/${publicationId}`
+      const payload = { expected_version: version(data), reason: value(data, 'reason') }
+      if (!payload.reason) throw new Error('Indiquez un motif.')
+      if (['withdrawal-accept', 'publication-withdraw'].includes(kind) && value(data, 'confirmation') !== 'yes') {
+        throw new Error('Confirmez le retrait du site.')
+      }
+      if (kind === 'publication-withdraw') {
+        await actionApi(`${endpoint}/withdraw`, json('POST', payload))
+      } else if (kind === 'withdrawal-request') {
+        await actionApi(`${endpoint}/withdrawal-requests`, json('POST', { ...payload, request_id: id(data, 'request_id') }))
+      } else {
+        await actionApi(`${endpoint}/withdrawal-requests/${id(data, 'request_id')}/decision`,
+          json('POST', { ...payload, decision: kind === 'withdrawal-accept' ? 'accept' : 'refuse' }))
+      }
+      revalidatePath('/redaction/publications')
+      revalidatePath('/redaction/publications/retraits')
     } else if (kind === 'publication-reopen') {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       const reason = value(data, 'reason')

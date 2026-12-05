@@ -15,6 +15,11 @@ export type Translation = { language: string; slug: string; title: string; excer
 export type Publication = { id: string; title: string; source_report_id: string | null; source_report_version: number | null; created_by: string; submitted_by: string | null; status: string; version: number; published_version?: number | null; languages: string[]; geographic_scope?: string | null; category?: string | null; topics?: string[]; country_code?: string | null; department_code?: string | null; locality?: string | null; legacy_category?: string | null; geography_needs_review?: boolean; translations?: Translation[]; media?: { media_id: string; language: string; alt_text: string; caption?: string | null; position?: number; is_cover: boolean }[] }
 export type PublicationRevision = { version: number; actor_id: string; created_at: string; snapshot: Publication }
 export type PublicationEvent = { version: number; actor_id: string; action: string; details: Record<string, unknown>; occurred_at: string }
+export type WithdrawalRequest = {
+  id: string; publication_id: string; publication_title: string; public_version: number
+  status: 'pending' | 'accepted' | 'refused'; reason: string; requested_at: string
+  decided_at: string | null; decision_reason: string | null; decision_public_version: number | null
+}
 export type Media = { id: string; title: string; credit: string; license: string; status: string }
 export type UserRecord = { id: string; email: string; display_name: string; status: string; email_verified: boolean; admin_approved: boolean; roles: string[] }
 export type CommentRecord = { id: string; publication_id: string; author_display_name: string; body: string; language: string; status: string; version: number }

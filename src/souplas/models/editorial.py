@@ -257,6 +257,55 @@ class PublicationEvent(Base):
     )
 
 
+class WithdrawalRequest(Base):
+    __tablename__ = "editorial_withdrawal_requests"
+
+    publication_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    public_version: Mapped[int]
+    requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(Text())
+    status: Mapped[str] = mapped_column(String(10))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_reason: Mapped[str | None] = mapped_column(Text())
+    decision_public_version: Mapped[int | None]
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["publication_id", "public_version"],
+            ["editorial_revisions.publication_id", "editorial_revisions.version"],
+            name="fk_withdrawal_requested_revision",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["publication_id", "decision_public_version"],
+            ["editorial_revisions.publication_id", "editorial_revisions.version"],
+            name="fk_withdrawal_decided_revision",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("length(trim(reason)) BETWEEN 1 AND 2000", name="reason"),
+        CheckConstraint(
+            "(status = 'pending' AND decided_by IS NULL AND decided_at IS NULL AND "
+            "decision_reason IS NULL AND decision_public_version IS NULL) OR "
+            "(status IN ('accepted','refused') AND decided_by IS NOT NULL AND decided_at "
+            "IS NOT NULL AND decision_public_version IS NOT NULL AND decision_reason IS NOT NULL "
+            "AND length(trim(decision_reason)) BETWEEN 1 AND 2000)",
+            name="decision",
+        ),
+        Index(
+            "uq_withdrawal_pending",
+            "publication_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index("ix_withdrawal_status_time", "status", "requested_at"),
+    )
+
+
 class LiveTranslation(Base):
     __tablename__ = "editorial_live_translations"
 

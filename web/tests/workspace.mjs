@@ -17,6 +17,7 @@ const articleId = '00000000-0000-4000-8000-000000000016'
 const articleTitle = 'Lekòl yo relouvri'
 const articleEndpoint = '/api/v1/editorial/publications'
 let article
+const withdrawals = []
 const readerPassword = ' TestPassword123! '
 let assigned = false
 let moderated = false
@@ -59,13 +60,42 @@ const mock = createServer(async (req, res) => {
   }
   if (url.pathname === '/api/v1/auth/me') {
     if (bearer === 'Bearer reader-access' || bearer === 'Bearer reader-access-2') return json(res, 200, { id: userId, email: 'reader@example.test', display_name: 'Lecteur', status: 'active', email_verified: true, permissions: ['profile.read_own'], mfa_enabled: false, mfa_required: false })
-    if (bearer === 'Bearer admin-access') return json(res, 200, { id: adminId, email: 'admin@example.test', display_name: 'Admin', status: 'active', email_verified: true, permissions: ['profile.read_own', 'users.read', 'users.activate', 'roles.assign', 'roles.revoke', 'analytics.read', 'comments.moderate', 'audit.read'], mfa_enabled: false, mfa_required: false })
+    if (bearer === 'Bearer admin-access') return json(res, 200, { id: adminId, email: 'admin@example.test', display_name: 'Admin', status: 'active', email_verified: true, permissions: ['profile.read_own', 'users.read', 'users.activate', 'roles.assign', 'roles.revoke', 'analytics.read', 'comments.moderate', 'audit.read', 'publications.read', 'publications.request_withdrawal'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer editor-access') return json(res, 200, { id: editorId, email: 'editor@example.test', display_name: 'Éditeur', status: 'active', email_verified: true, permissions: ['profile.read_own', 'reporting.read_all', 'reporting.manage'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer expiring-access' || bearer === 'Bearer expiring-access-2') return json(res, 200, { id: userId, email: 'expiring@example.test', display_name: 'Reporter', status: 'active', email_verified: true, permissions: ['reporting.propose', 'reporting.read_own', 'reporting.write_own'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer publishing-access' && publicationMeExpired) return json(res, 401, { detail: 'Session expirée' })
     if (bearer === 'Bearer publishing-access' || bearer === 'Bearer publishing-access-2') return json(res, 200, { id: editorId, email: 'publishing@example.test', display_name: 'Éditeur', status: 'active', email_verified: true, permissions: ['publications.read', 'publications.write', 'publications.submit', 'publications.reopen'], mfa_enabled: false, mfa_required: false })
-    if (bearer === 'Bearer super-access') return json(res, 200, { id: adminId, email: 'super@example.test', display_name: 'Super admin', status: 'active', email_verified: true, permissions: ['profile.read_own', 'users.read', 'roles.assign', 'roles.revoke', 'reporting.read_all', 'reporting.manage', 'super_admin.manage'], mfa_enabled: false, mfa_required: false })
+    if (bearer === 'Bearer super-access') return json(res, 200, { id: adminId, email: 'super@example.test', display_name: 'Super admin', status: 'active', email_verified: true, permissions: ['profile.read_own', 'users.read', 'roles.assign', 'roles.revoke', 'reporting.read_all', 'reporting.manage', 'super_admin.manage', 'publications.read', 'publications.request_withdrawal', 'publications.withdraw'], mfa_enabled: false, mfa_required: false })
     return json(res, 401, { detail: 'Identifiants ou session invalides.' })
+  }
+  if (['Bearer admin-access', 'Bearer super-access'].includes(bearer) && article) {
+    if (url.pathname === '/api/v1/editorial/withdrawal-requests') {
+      const state = url.searchParams.get('status')
+      return json(res, 200, withdrawals.filter(item => !state || item.status === state).map(item => ({ ...item, publication_title: article.title })))
+    }
+    if (url.pathname === articleEndpoint && req.method === 'GET') {
+      return json(res, 200, url.searchParams.get('status') === 'withdrawn' && article.status !== 'withdrawn' ? [] : [article])
+    }
+    if (url.pathname === `${articleEndpoint}/${articleId}`) return json(res, 200, article)
+    if ([`${articleEndpoint}/${articleId}/revisions`, `${articleEndpoint}/${articleId}/events`].includes(url.pathname)) return json(res, 200, [])
+    if (url.pathname === `${articleEndpoint}/${articleId}/withdrawal-requests` && req.method === 'POST') {
+      assert.equal(bearer, 'Bearer admin-access')
+      assert.equal(body.expected_version, article.version)
+      assert.equal(withdrawals.some(item => item.status === 'pending'), false)
+      withdrawals.unshift({ id: body.request_id, publication_id: articleId, public_version: article.published_version, requested_at: new Date().toISOString(), status: 'pending', reason: body.reason })
+      return json(res, 201, withdrawals[0])
+    }
+    if (url.pathname.endsWith('/decision') && req.method === 'POST') {
+      assert.equal(bearer, 'Bearer super-access')
+      assert.equal(body.expected_version, article.version)
+      const request = withdrawals.find(item => url.pathname.includes(item.id))
+      assert(request && request.status === 'pending')
+      Object.assign(request, { status: body.decision === 'accept' ? 'accepted' : 'refused', decision_reason: body.reason, decided_at: new Date().toISOString(), decision_public_version: article.published_version })
+      if (body.decision === 'accept') {
+        Object.assign(article, { status: 'withdrawn', published_version: null, version: article.version + 1 })
+      }
+      return json(res, 200, request)
+    }
   }
   if (bearer === 'Bearer publishing-access' && url.pathname === articleEndpoint) {
     if (req.method === 'GET') return json(res, 200, article ? [article] : [])
@@ -331,7 +361,45 @@ try {
   await publishingPage.getByText('Aucune image active n’est disponible dans la bibliothèque.').waitFor()
   assert(publicationReopened)
   assert(new URL(publishingPage.url()).pathname === publicationPath)
-  console.log('Workspace smoke passed: signup, login, roles, moderation, audit, proposal review, direct drafting, publication reopening.')
+  Object.assign(article, { status: 'draft', published_version: 4, version: 6 })
+  const articlePath = `/redaction/publications/${articleId}`
+  await page.goto(base + articlePath)
+  await page.getByText('En ligne · Révision en cours', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Retirer du site et archiver' }).count(), 0)
+  await page.getByLabel('Motif du retrait').fill('Sources à vérifier')
+  await page.getByRole('button', { name: 'Demander le retrait' }).click()
+  await page.getByText('En attente · Version visée 4', { exact: true }).waitFor()
+  assert.equal(article.published_version, 4)
+  await superPage.goto(base + '/redaction/publications/retraits')
+  await superPage.getByRole('link', { name: article.title, exact: true }).click()
+  const rejectForm = superPage.locator('form').filter({ has: superPage.getByRole('button', { name: 'Refuser la demande' }) })
+  await rejectForm.getByLabel('Motif du refus').fill('La source est confirmée')
+  await rejectForm.getByRole('button', { name: 'Refuser la demande' }).click()
+  await superPage.getByText('Retrait refusé · Version visée 4', { exact: true }).waitFor()
+  assert.equal(article.published_version, 4)
+  await page.reload()
+  await page.getByLabel('Motif du retrait').fill('Nouvel élément reçu')
+  await page.getByRole('button', { name: 'Demander le retrait' }).click()
+  await page.getByText('En attente · Version visée 4', { exact: true }).waitFor()
+  await superPage.reload()
+  await superPage.setViewportSize({ width: 390, height: 844 })
+  assert(await superPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await superPage.screenshot({ path: join(tmpdir(), 'souplas-retrait-mobile.png'), fullPage: true })
+  const acceptForm = superPage.locator('form').filter({ has: superPage.getByRole('button', { name: 'Accepter et archiver' }) })
+  await acceptForm.getByLabel('Motif du retrait').fill('Retrait confirmé')
+  assert.equal(await acceptForm.getByRole('checkbox').getAttribute('required'), '')
+  await acceptForm.getByRole('checkbox').check()
+  await acceptForm.getByRole('button', { name: 'Accepter et archiver' }).click()
+  await superPage.getByText('Retrait accepté · Version visée 4', { exact: true }).waitFor()
+  assert.equal(article.status, 'withdrawn')
+  assert.equal(article.published_version, null)
+  await page.reload()
+  await page.getByText('Décision sur la version 4 · Retrait confirmé', { exact: true }).waitFor()
+  await page.getByRole('link', { name: '← Publications', exact: true }).click()
+  await page.getByRole('link', { name: 'Archives', exact: true }).click()
+  await page.getByRole('heading', { name: 'Articles archivés' }).waitFor()
+  await page.getByRole('link', { name: new RegExp(article.title) }).waitFor()
+  console.log('Workspace smoke passed: roles, moderation, draft creation, reopening, withdrawal request, refusal, acceptance, confirmation, mobile layout and archives.')
 } finally {
   await browser?.close()
   next?.kill()

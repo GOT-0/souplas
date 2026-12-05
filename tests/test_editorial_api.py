@@ -3,17 +3,128 @@ from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import DBAPIError
 
 from conftest import AuthDatabase, ReportingActors
 from souplas.api.dependencies import get_auth_service, get_public_publications_service
 from souplas.domains.auth.service import AuthService
 from souplas.domains.editorial.public import PublicPublicationService
 from souplas.main import create_app
+from souplas.models.editorial import WithdrawalRequest
 from souplas.models.identity import Permission, Role, RolePermission
 from test_editorial import accepted_report, publication
+from test_editorial_workflow import released
 
 PREFIX = "/api/v1/editorial/publications"
+
+
+@pytest.mark.parametrize("outcome", ["accept", "refuse", "direct"])
+async def test_withdrawal_request_lifecycle(
+    client: AsyncClient, auth_db: AuthDatabase, reporting_actors: ReportingActors, outcome: str
+) -> None:
+    actors = reporting_actors
+    article = await released(auth_db, actors)
+    path = f"{PREFIX}/{article.id}"
+    public = "/api/v1/publications/fr/acces-eau"
+    requests = path + "/withdrawal-requests"
+    queue = "/api/v1/editorial/withdrawal-requests"
+    data = {
+        "expected_version": article.version,
+        "reason": "Source à vérifier",
+        "request_id": str(uuid.uuid4()),
+    }
+    assert (
+        await client.post(requests, headers=actors.editor.headers, json=data)
+    ).status_code == 403
+    assert (await client.get(queue, headers=actors.reader.headers)).status_code == 403
+    assert (
+        await client.post(requests, headers=actors.admin.headers, json={**data, "reason": " "})
+    ).status_code == 422
+    created = await client.post(requests, headers=actors.admin.headers, json=data)
+    assert created.status_code == 201
+    request = created.json()
+    assert request["public_version"] == article.published_version
+    assert request["requested_by"] == str(actors.admin.principal.user_id)
+    assert (await client.post(requests, headers=actors.admin.headers, json=data)).json() == request
+    duplicate = await client.post(
+        requests, headers=actors.admin.headers, json={**data, "request_id": str(uuid.uuid4())}
+    )
+    assert duplicate.status_code == 409
+    pending = await client.get(
+        queue, headers=actors.super_admin.headers, params={"status": "pending"}
+    )
+    assert [item["id"] for item in pending.json()] == [request["id"]]
+    assert (await client.get(public)).status_code == 200
+    current = (await client.get(path, headers=actors.editor.headers)).json()
+    assert (current["status"], current["version"]) == ("published", article.version)
+    reopened = await client.post(
+        path + "/reopen",
+        headers=actors.editor.headers,
+        json={"expected_version": article.version, "reason": "Correction"},
+    )
+    assert reopened.status_code == 200
+    decision_path = requests + "/" + request["id"] + "/decision"
+    decision = {
+        "decision": "refuse" if outcome == "refuse" else "accept",
+        "reason": "Sources relues",
+        "expected_version": article.version,
+    }
+    assert (
+        await client.post(decision_path, headers=actors.admin.headers, json=decision)
+    ).status_code == 403
+    assert (
+        await client.post(decision_path, headers=actors.super_admin.headers, json=decision)
+    ).status_code == 409
+    decision["expected_version"] = reopened.json()["version"]
+    if outcome == "direct":
+        direct = {k: v for k, v in decision.items() if k != "decision"}
+        assert (
+            await client.post(path + "/withdraw", headers=actors.admin.headers, json=direct)
+        ).status_code == 403
+        assert (
+            await client.post(path + "/withdraw", headers=actors.super_admin.headers, json=direct)
+        ).status_code == 200
+    result = await client.post(decision_path, headers=actors.super_admin.headers, json=decision)
+    assert result.status_code == 200
+    assert (
+        await client.post(decision_path, headers=actors.super_admin.headers, json=decision)
+    ).json() == result.json()
+    history = (
+        await client.get(
+            queue, headers=actors.admin.headers, params={"publication_id": str(article.id)}
+        )
+    ).json()
+    assert len(history) == 1 and history[0]["decided_by"] == str(
+        actors.super_admin.principal.user_id
+    )
+    assert history[0]["decision_reason"] == decision["reason"]
+    assert history[0]["status"] == ("refused" if outcome == "refuse" else "accepted")
+    assert (await client.get(public)).status_code == (200 if outcome == "refuse" else 404)
+    assert (
+        await client.get(queue, headers=actors.super_admin.headers, params={"status": "pending"})
+    ).json() == []
+    audit = await client.get(
+        "/api/v1/audit/events",
+        headers=actors.admin.headers,
+        params={"domain": "editorial", "entity_id": str(article.id)},
+    )
+    assert audit.status_code == 200
+    actions = [item["action"] for item in audit.json()]
+    assert actions.count("withdrawal.requested") == 1
+    assert (
+        actions.count("withdrawal.refused" if outcome == "refuse" else "withdrawal.accepted") == 1
+    )
+    assert actions.count("publication.withdrawn") == (0 if outcome == "refuse" else 1)
+    for mutation in (
+        update(WithdrawalRequest)
+        .values(reason="Réécriture")
+        .where(WithdrawalRequest.id == uuid.UUID(request["id"])),
+        delete(WithdrawalRequest).where(WithdrawalRequest.id == uuid.UUID(request["id"])),
+    ):
+        with pytest.raises(DBAPIError, match="history is immutable"):
+            async with auth_db.connection.begin_nested():
+                await auth_db.connection.execute(mutation)
 
 
 @pytest.fixture

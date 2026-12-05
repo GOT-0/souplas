@@ -260,6 +260,23 @@ Un ancien slug reste reserve dans la consultation publique tant que sa version
 reste en ligne. Si une autre publication utilise ce slug dans son brouillon,
 sa mise en ligne renvoie `409` et est entierement annulee.
 
+## Retrait et archivage dans la rédaction
+
+Depuis **Publications**, ouvrir la fiche d’un article en ligne. L’Admin saisit un motif et choisit **Demander le retrait**. Le texte diffusé et la révision en préparation gardent leur état.
+
+Le Super Admin ouvre **Publications → Demandes de retrait**. La fiche indique la version visée et la version actuellement en ligne. Il peut refuser avec un motif ou confirmer **Accepter et archiver**. Il peut aussi archiver directement depuis la fiche. L’archivage retire toutes les langues de la consultation publique et conserve la fiche dans **Publications → Archives**. Une réouverture prépare un brouillon, dont la republication passe par la validation éditoriale.
+
+L’Admin retrouve le motif de la décision sur la fiche et dans la liste des demandes. Le journal d’audit conserve l’acteur, la date et la version de chaque opération.
+
+| Action | Contrat sous `/api/v1/editorial` |
+|---|---|
+| Demander | `POST /publications/{id}/withdrawal-requests` avec `expected_version`, `reason` et un UUID `request_id` réutilisé lors d’une nouvelle tentative |
+| Suivre | `GET /withdrawal-requests` avec filtres facultatifs `publication_id`, `status`, `limit` et `offset` |
+| Décider | `POST /publications/{id}/withdrawal-requests/{request_id}/decision` avec `expected_version`, `decision` (`accept` ou `refuse`) et `reason` |
+| Archiver directement | `POST /publications/{id}/withdraw` avec `expected_version` et `reason` |
+
+La migration `0023_editorial_withdrawals` accorde `publications.request_withdrawal` à l’Admin et au Super Admin. Une publication accepte une seule demande en attente. En cas de conflit de version, recharger la fiche avant de décider. Un retour de migration est refusé dès qu’une demande existe, afin de conserver son historique.
+
 ## Consultation publique
 
 Ces routes ne necessitent pas de session :

@@ -5,6 +5,7 @@ import { requireMe } from '@/lib/workspace'
 import { workspaceAction } from '../../actions'
 import { Back, Notice, PageHead } from '../../workspace-ui'
 import { PublicationHistory } from './history'
+import { ArticleWithdrawals } from './withdrawals'
 import { MediaAssociation } from './media-association'
 import { TaxonomyFields } from '../../taxonomy-fields'
 
@@ -38,6 +39,8 @@ export default async function PublicationPage({ params, searchParams }: { params
     {canReview && <section className="workspace-panel"><h2>Validation éditoriale</h2><p>{has(me, 'super_admin.manage') ? 'Votre rôle de super administrateur autorise cette relecture personnelle et la décision sera tracée dans le journal éditorial.' : 'La relecture doit être effectuée par une personne qui n’a jamais contribué au contenu de cet article.'}</p><form action={workspaceAction}><input type="hidden" name="kind" value="publication-approve" /><input type="hidden" name="id" value={id} /><input type="hidden" name="version" value={publication.version} /><button className="primary-button">Approuver l’article →</button></form><form action={workspaceAction} className="stack-form separated-form"><input type="hidden" name="kind" value="publication-changes" /><input type="hidden" name="id" value={id} /><input type="hidden" name="version" value={publication.version} /><label>Changements demandés<textarea name="reason" rows={3} required /></label><button className="secondary-button">Demander des modifications</button></form></section>}
     {publication.status === 'approved' && has(me, 'super_admin.manage') && has(me, 'publications.publish') && <section className="workspace-panel"><h2>Mise en ligne</h2><p>La publication approuvée apparaîtra sur le site public dans ses langues disponibles.</p><form action={workspaceAction}><input type="hidden" name="kind" value="publication-publish" /><input type="hidden" name="id" value={id} /><input type="hidden" name="version" value={publication.version} /><button className="primary-button">Publier sur SouPlas →</button></form></section>}
     {['approved', 'published', 'withdrawn'].includes(publication.status) && has(me, 'publications.reopen') && <section className="workspace-panel"><h2>Rouvrir pour correction</h2><p>{publication.published_version ? 'La version déjà publiée restera visible pendant la préparation des corrections.' : 'La publication reviendra en brouillon pour être corrigée.'}</p><form action={workspaceAction} className="stack-form"><input type="hidden" name="kind" value="publication-reopen" /><input type="hidden" name="id" value={id} /><input type="hidden" name="version" value={publication.version} /><label>Motif de la réouverture<textarea name="reason" rows={3} maxLength={2000} required /></label><button className="secondary-button">Rouvrir l’article</button></form></section>}
+    {publication.published_version && publication.status !== 'published' && <p className="status-pill">En ligne · Révision en cours</p>}
+    <ArticleWithdrawals publication={publication} me={me} />
     <PublicationHistory id={id} query={await searchParams} />
   </main>
 }

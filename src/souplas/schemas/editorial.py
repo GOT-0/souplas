@@ -190,6 +190,32 @@ class EditorialResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class WithdrawalCreate(PublicationAction):
+    request_id: uuid.UUID
+
+
+class WithdrawalDecision(PublicationAction):
+    decision: Literal["accept", "refuse"]
+
+
+class WithdrawalResponse(EditorialResponse):
+    id: uuid.UUID
+    publication_id: uuid.UUID
+    public_version: int
+    requested_by: uuid.UUID
+    requested_at: datetime
+    reason: str
+    status: Literal["pending", "accepted", "refused"]
+    decided_by: uuid.UUID | None
+    decided_at: datetime | None
+    decision_reason: str | None
+    decision_public_version: int | None
+
+
+class WithdrawalListItem(WithdrawalResponse):
+    publication_title: str
+
+
 class TranslationResponse(EditorialResponse):
     language: Language
     slug: str

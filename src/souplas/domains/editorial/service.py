@@ -30,6 +30,7 @@ from souplas.models.editorial import (
     PublicationEvent,
     PublicationRevision,
     PublicationTranslation,
+    WithdrawalRequest,
 )
 from souplas.models.identity import User
 from souplas.models.media import LiveMedia, MediaAsset, PublicationMedia
@@ -49,6 +50,10 @@ from souplas.schemas.editorial import (
     TranslationCreate,
     TranslationResponse,
     TranslationUpdate,
+    WithdrawalCreate,
+    WithdrawalDecision,
+    WithdrawalListItem,
+    WithdrawalResponse,
 )
 from souplas.schemas.media import AttachedMedia, MediaAttach, MediaPlacement
 
@@ -918,22 +923,154 @@ class EditorialService:
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WITHDRAW):
             publication = await self._publication(publication_id)
-            if publication.version != data.expected_version:
-                raise EditorialVersionConflict()
-            if publication.published_version is None:
+            public_version = self._live_version(publication, data.expected_version)
+            pending = await self._pending_withdrawal(publication_id)
+            if pending is not None:
+                self._decide(pending, principal, "accepted", data.reason, public_version)
+            return await self._archive(principal, publication, data.reason)
+
+    @staticmethod
+    def _live_version(publication: Publication, expected_version: int) -> int:
+        if publication.version != expected_version:
+            raise EditorialVersionConflict()
+        if publication.published_version is None:
+            raise EditorialError()
+        return publication.published_version
+
+    async def _archive(
+        self, principal: Principal, publication: Publication, reason: str
+    ) -> PublicationResponse:
+        public_version = publication.published_version
+        await self.session.execute(
+            delete(LiveMedia).where(LiveMedia.publication_id == publication.id)
+        )
+        await self.session.execute(
+            delete(LiveTranslation).where(LiveTranslation.publication_id == publication.id)
+        )
+        publication.published_version = None
+        publication.published_at = None
+        publication.approved_by = None
+        publication.submitted_by = None
+        publication.status = "withdrawn"
+        publication.version += 1
+        return await self._record(
+            principal,
+            publication,
+            "publication.withdrawn",
+            reason=reason,
+            withdrawn_version=public_version,
+        )
+
+    async def _pending_withdrawal(self, publication_id: uuid.UUID) -> WithdrawalRequest | None:
+        return await self.session.scalar(
+            select(WithdrawalRequest).where(
+                WithdrawalRequest.publication_id == publication_id,
+                WithdrawalRequest.status == "pending",
+            )
+        )
+
+    def _decide(
+        self,
+        request: WithdrawalRequest,
+        principal: Principal,
+        status: str,
+        reason: str,
+        public_version: int,
+    ) -> None:
+        request.status = status
+        request.decided_by = principal.user_id
+        request.decided_at = self.auth.clock()
+        request.decision_reason = reason
+        request.decision_public_version = public_version
+
+    async def request_withdrawal(
+        self, principal: Principal, publication_id: uuid.UUID, data: WithdrawalCreate
+    ) -> WithdrawalResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_REQUEST_WITHDRAWAL):
+            publication = await self._publication(publication_id)
+            existing = await self.session.get(WithdrawalRequest, (publication_id, data.request_id))
+            if existing is not None:
+                if existing.requested_by != principal.user_id or existing.reason != data.reason:
+                    raise EditorialError()
+                return WithdrawalResponse.model_validate(existing)
+            public_version = self._live_version(publication, data.expected_version)
+            if await self._pending_withdrawal(publication_id) is not None:
                 raise EditorialError()
-            await self.session.execute(
-                delete(LiveMedia).where(LiveMedia.publication_id == publication.id)
+            request = WithdrawalRequest(
+                publication_id=publication_id,
+                id=data.request_id,
+                public_version=public_version,
+                requested_by=principal.user_id,
+                requested_at=self.auth.clock(),
+                reason=data.reason,
+                status="pending",
             )
-            await self.session.execute(
-                delete(LiveTranslation).where(LiveTranslation.publication_id == publication.id)
+            self.session.add(request)
+            await self.session.flush()
+            return WithdrawalResponse.model_validate(request)
+
+    async def decide_withdrawal(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        request_id: uuid.UUID,
+        data: WithdrawalDecision,
+    ) -> WithdrawalResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_WITHDRAW):
+            publication = await self._publication(publication_id)
+            request = await self.session.get(WithdrawalRequest, (publication_id, request_id))
+            if request is None:
+                raise EditorialNotFound()
+            status = "accepted" if data.decision == "accept" else "refused"
+            if request.status != "pending":
+                if (request.status, request.decided_by, request.decision_reason) != (
+                    status,
+                    principal.user_id,
+                    data.reason,
+                ):
+                    raise EditorialError()
+                return WithdrawalResponse.model_validate(request)
+            public_version = self._live_version(publication, data.expected_version)
+            self._decide(request, principal, status, data.reason, public_version)
+            if data.decision == "accept":
+                await self._archive(principal, publication, data.reason)
+            return WithdrawalResponse.model_validate(request)
+
+    async def withdrawals(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID | None,
+        status: str | None,
+        limit: int,
+        offset: int,
+    ) -> list[WithdrawalListItem]:
+        async with self._transaction(principal, P.PUBLICATIONS_REQUEST_WITHDRAWAL):
+            query = (
+                select(WithdrawalRequest, PublicationTranslation.title)
+                .join(Publication, Publication.id == WithdrawalRequest.publication_id)
+                .join(
+                    PublicationTranslation,
+                    (PublicationTranslation.publication_id == Publication.id)
+                    & (PublicationTranslation.language == Publication.original_language),
+                )
             )
-            publication.published_version = None
-            publication.published_at = None
-            publication.approved_by = None
-            publication.submitted_by = None
-            publication.status = "withdrawn"
-            publication.version += 1
-            return await self._record(
-                principal, publication, "publication.withdrawn", reason=data.reason
+            if publication_id is not None:
+                query = query.where(WithdrawalRequest.publication_id == publication_id)
+            if status is not None:
+                query = query.where(WithdrawalRequest.status == status)
+            rows = await self.session.execute(
+                query.order_by(
+                    WithdrawalRequest.requested_at.desc(),
+                    WithdrawalRequest.publication_id,
+                    WithdrawalRequest.id,
+                )
+                .limit(limit)
+                .offset(offset)
             )
+            return [
+                WithdrawalListItem(
+                    publication_title=title,
+                    **WithdrawalResponse.model_validate(request).model_dump(),
+                )
+                for request, title in rows
+            ]

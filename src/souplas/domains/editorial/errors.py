@@ -18,3 +18,7 @@ class EditorialSlugConflict(EditorialError):
 
 class EditorialInvalidReport(EditorialError):
     message = "La publication exige un rapport accepte avec sa revision conservee."
+
+
+class EditorialIncompleteDraft(EditorialError):
+    message = "Complétez le résumé, le contenu et le classement avant de soumettre l’article."

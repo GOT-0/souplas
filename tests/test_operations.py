@@ -381,7 +381,7 @@ async def test_withdrawn_article_receipt_cannot_record(auth_db, reporting_actors
         with pytest.raises(AnalyticsError):
             await service.record(receipt.token, "ad.impression")
         await EditorialService(auth).withdraw(
-            reporting_actors.admin.principal,
+            reporting_actors.super_admin.principal,
             article.id,
             PublicationAction(expected_version=article.version, reason="Retrait"),
         )
@@ -405,7 +405,7 @@ async def test_overview_audit_filters_and_privacy(auth_db, reporting_actors):
     row = await active_ad(auth_db, reporting_actors)
     async with auth_db.service() as auth:
         overview = await AnalyticsService(auth).overview(reporting_actors.editor.principal)
-        assert overview.users == {"active": 5} and overview.advertisements == {"active": 1}
+        assert overview.users == {"active": 6} and overview.advertisements == {"active": 1}
         audit = AuditService(auth)
         with pytest.raises(PermissionDenied):
             await audit.events(
@@ -446,7 +446,7 @@ async def test_overview_audit_filters_and_privacy(auth_db, reporting_actors):
                     reporting_actors.admin.principal, "identity", None, None, None, None, 20, 0
                 )
             )
-            == 5
+            == 6
         )
         assert (
             len(

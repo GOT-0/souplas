@@ -207,7 +207,10 @@ class PublicPublicationService:
             statement = (
                 self._query()
                 .outerjoin(Report, Report.id == Publication.source_report_id)
-                .outerjoin(UserProfile, UserProfile.user_id == Report.created_by)
+                .outerjoin(
+                    UserProfile,
+                    UserProfile.user_id == func.coalesce(Report.created_by, Publication.created_by),
+                )
                 .where(LiveTranslation.language == language)
             )
             filters = []
@@ -351,7 +354,13 @@ class PublicPublicationService:
     def _normalized_field(
         field: ColumnElement[str | None] | InstrumentedAttribute[str],
     ) -> ColumnElement[str]:
-        return func.translate(func.lower(func.coalesce(field, "")), _ACCENT_SOURCE, _ACCENT_TARGET)
+        return func.lower(
+            func.translate(
+                func.coalesce(field, ""),
+                _ACCENT_SOURCE + _ACCENT_SOURCE.upper(),
+                _ACCENT_TARGET * 2,
+            )
+        )
 
     async def get(self, language: Language, slug: str) -> PublicPublicationResponse:
         async with self.session.begin():

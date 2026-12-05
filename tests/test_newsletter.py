@@ -321,7 +321,7 @@ async def test_campaign_checks_live_article_again_when_queued(
         service = NewsletterService(auth)
         campaign = await service.create(reporting_actors.editor.principal, content(article))
         await EditorialService(auth).withdraw(
-            reporting_actors.admin.principal,
+            reporting_actors.super_admin.principal,
             article.id,
             PublicationAction(expected_version=article.version, reason="Retrait"),
         )

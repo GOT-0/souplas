@@ -23,5 +23,5 @@ function visible(me: Me, permission: string): boolean {
 
 export default async function WorkspaceHome() {
   const me = await requireMe()
-  return <main><PageHead section="Tableau de bord" title={`Bonjour, ${me.display_name}.`} description="Retrouvez les étapes de la rédaction. Chaque action est vérifiée par les permissions de votre compte." /><div className="dashboard-grid">{cards.filter(card => visible(me, card.permission)).map(card => <Link key={card.href} className="dashboard-card" href={card.href}><span className="card-index">{card.index} / SOUPLAS</span><h2>{card.label}</h2><p>{card.description}</p><span className="card-arrow">Explorer ↗</span></Link>)}</div></main>
+  return <main><PageHead action={has(me, 'publications.write') ? <Link className="primary-button" href="/redaction/publications/nouvelle">Nouvel article</Link> : undefined} section="Tableau de bord" title={`Bonjour, ${me.display_name}.`} description="Retrouvez les étapes de la rédaction. Chaque action est vérifiée par les permissions de votre compte." /><div className="dashboard-grid">{cards.filter(card => visible(me, card.permission)).map(card => <Link key={card.href} className="dashboard-card" href={card.href}><span className="card-index">{card.index} / SOUPLAS</span><h2>{card.label}</h2><p>{card.description}</p><span className="card-arrow">Explorer ↗</span></Link>)}</div></main>
 }

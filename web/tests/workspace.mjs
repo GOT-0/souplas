@@ -13,6 +13,10 @@ const userId = '00000000-0000-4000-8000-000000000012'
 const adminId = '00000000-0000-4000-8000-000000000013'
 const editorId = '00000000-0000-4000-8000-000000000014'
 const proposalId = '00000000-0000-4000-8000-000000000015'
+const articleId = '00000000-0000-4000-8000-000000000016'
+const articleTitle = 'Lekòl yo relouvri'
+const articleEndpoint = '/api/v1/editorial/publications'
+let article
 const readerPassword = ' TestPassword123! '
 let assigned = false
 let moderated = false
@@ -59,9 +63,44 @@ const mock = createServer(async (req, res) => {
     if (bearer === 'Bearer editor-access') return json(res, 200, { id: editorId, email: 'editor@example.test', display_name: 'Éditeur', status: 'active', email_verified: true, permissions: ['profile.read_own', 'reporting.read_all', 'reporting.manage'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer expiring-access' || bearer === 'Bearer expiring-access-2') return json(res, 200, { id: userId, email: 'expiring@example.test', display_name: 'Reporter', status: 'active', email_verified: true, permissions: ['reporting.propose', 'reporting.read_own', 'reporting.write_own'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer publishing-access' && publicationMeExpired) return json(res, 401, { detail: 'Session expirée' })
-    if (bearer === 'Bearer publishing-access' || bearer === 'Bearer publishing-access-2') return json(res, 200, { id: editorId, email: 'publishing@example.test', display_name: 'Éditeur', status: 'active', email_verified: true, permissions: ['publications.read', 'publications.write', 'publications.reopen'], mfa_enabled: false, mfa_required: false })
+    if (bearer === 'Bearer publishing-access' || bearer === 'Bearer publishing-access-2') return json(res, 200, { id: editorId, email: 'publishing@example.test', display_name: 'Éditeur', status: 'active', email_verified: true, permissions: ['publications.read', 'publications.write', 'publications.submit', 'publications.reopen'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer super-access') return json(res, 200, { id: adminId, email: 'super@example.test', display_name: 'Super admin', status: 'active', email_verified: true, permissions: ['profile.read_own', 'users.read', 'roles.assign', 'roles.revoke', 'reporting.read_all', 'reporting.manage', 'super_admin.manage'], mfa_enabled: false, mfa_required: false })
     return json(res, 401, { detail: 'Identifiants ou session invalides.' })
+  }
+  if (bearer === 'Bearer publishing-access' && url.pathname === articleEndpoint) {
+    if (req.method === 'GET') return json(res, 200, article ? [article] : [])
+    assert.equal(req.method, 'POST')
+    assert.deepEqual(body, { language: 'ht', title: articleTitle })
+    article = {
+      id: articleId, source_report_id: null, source_report_version: null, created_by: editorId,
+      original_language: 'ht', title: articleTitle, status: 'draft', version: 1, submitted_by: null,
+      published_version: null, languages: ['ht'], geographic_scope: null, category: null,
+      geography_needs_review: false, topics: [], media: [],
+      translations: [{ language: 'ht', slug: 'lekol-yo-relouvri', title: articleTitle, excerpt: '', body: '' }],
+    }
+    return json(res, 201, article)
+  }
+  if (bearer === 'Bearer publishing-access' && article && url.pathname.startsWith(`${articleEndpoint}/${articleId}`)) {
+    const action = url.pathname.slice(`${articleEndpoint}/${articleId}`.length)
+    if (!action && req.method === 'GET') return json(res, 200, article)
+    if (['/revisions', '/events'].includes(action)) return json(res, 200, [])
+    assert.equal(body.expected_version, article.version)
+    if (action === '/translations/ht' && req.method === 'PUT') {
+      const { slug, title, excerpt, body: text } = body
+      article.translations = [{ language: 'ht', slug, title, excerpt, body: text }]
+      article.title = title
+    } else if (action === '/taxonomy' && req.method === 'PUT') {
+      assert.equal(body.geographic_scope, 'national')
+      assert.equal(body.category, 'education')
+      Object.assign(article, { geographic_scope: 'national', category: 'education', country_code: 'HT' })
+    } else if (action === '/submit' && req.method === 'POST') {
+      article.status = 'submitted'
+      article.submitted_by = editorId
+    } else {
+      return json(res, 404, {})
+    }
+    article.version += 1
+    return json(res, 200, article)
   }
   if (url.pathname === `/api/v1/editorial/publications/${proposalId}` && bearer === 'Bearer publishing-access') return json(res, 401, { detail: 'Session expirée' })
   if (url.pathname === `/api/v1/editorial/publications/${proposalId}` && req.method === 'GET' && bearer === 'Bearer publishing-access-2') return json(res, 200, { id: proposalId, source_report_id: proposalId, created_by: editorId, submitted_by: null, status: publicationReopened ? 'draft' : publicationPublished ? 'published' : publicationReviewRequested ? 'changes_requested' : 'draft', version: publicationReopened ? 4 : publicationPublished ? 3 : publicationReviewRequested ? 2 : 1, published_version: publicationPublished ? 2 : null, languages: ['fr'], geographic_scope: 'regional', country_code: 'HT', department_code: 'HT-OU', category: 'education', topics: ['culture'], geography_needs_review: false, translations: [{ language: 'fr', slug: 'demo-lucioles', title: 'Bibliothèque des Lucioles', excerpt: 'Un scénario fictif.', body: 'Article fictif.' }], media: [] })
@@ -209,6 +248,9 @@ try {
   await expiringPage.getByLabel('Mot de passe').fill('TestPassword123!')
   await expiringPage.getByRole('button', { name: /Se connecter/ }).click()
   await expiringPage.waitForURL('**/redaction')
+  assert.equal(await expiringPage.getByRole('link', { name: 'Nouvel article' }).count(), 0)
+  await expiringPage.goto(base + '/redaction/publications/nouvelle')
+  assert.equal(await expiringPage.getByRole('button', { name: 'Créer le brouillon' }).count(), 0)
   await expiringPage.goto(base + '/redaction/rapports')
   await expiringPage.getByRole('link', { name: 'Rapport de test' }).waitFor()
   await expiringPage.screenshot({ path: join(tmpdir(), 'souplas-report-session-refresh.png') })
@@ -225,6 +267,42 @@ try {
   await publishingPage.getByRole('button', { name: /Se connecter/ }).click()
   await publishingPage.waitForURL('**/redaction')
   await publishingPage.getByRole('heading', { name: /Bonjour/ }).waitFor()
+  const articlePageErrors = []
+  publishingPage.on('pageerror', error => articlePageErrors.push(error.message))
+  await publishingPage.getByRole('link', { name: 'Nouvel article' }).click()
+  await publishingPage.getByRole('heading', { name: 'Nouvel article' }).waitFor()
+  await publishingPage.screenshot({ path: join(tmpdir(), 'souplas-nouvel-article-desktop.png') })
+  await publishingPage.setViewportSize({ width: 390, height: 844 })
+  assert((await publishingPage.evaluate(() => document.documentElement.scrollWidth)) <= 390)
+  await publishingPage.screenshot({ path: join(tmpdir(), 'souplas-nouvel-article-mobile.png') })
+  await publishingPage.getByLabel('Titre de travail').fill(articleTitle)
+  await publishingPage.getByLabel('Langue originale').selectOption('ht')
+  await publishingPage.getByRole('button', { name: 'Créer le brouillon' }).click()
+  await publishingPage.waitForURL(url => url.pathname === `/redaction/publications/${articleId}`)
+  await publishingPage.getByRole('heading', { name: articleTitle }).waitFor()
+  const submitArticle = publishingPage.getByRole('button', { name: /Soumettre l’article/ })
+  const translation = publishingPage.locator('.translation-block')
+  assert(await submitArticle.isDisabled())
+  await translation.getByLabel('Résumé').fill('Elèv yo tounen nan klas.')
+  await translation.getByRole('button', { name: 'Enregistrer cette version' }).click()
+  await publishingPage.getByText('Version 2 · HT', { exact: true }).waitFor()
+  await publishingPage.getByRole('link', { name: /← Publications/ }).click()
+  await publishingPage.getByRole('link', { name: new RegExp(articleTitle) }).click()
+  assert.equal(await translation.getByLabel('Résumé').inputValue(), 'Elèv yo tounen nan klas.')
+  assert(await submitArticle.isDisabled())
+  await publishingPage.getByLabel('Périmètre géographique').selectOption('national')
+  await publishingPage.getByLabel('Rubrique principale').selectOption('education')
+  await publishingPage.getByRole('button', { name: 'Enregistrer le classement' }).click()
+  await publishingPage.getByText('Version 3 · HT', { exact: true }).waitFor()
+  assert(await submitArticle.isDisabled())
+  await translation.getByLabel('Article', { exact: true }).fill('Kou yo ap rekòmanse lendi maten.')
+  await translation.getByRole('button', { name: 'Enregistrer cette version' }).click()
+  await publishingPage.getByText('Version 4 · HT', { exact: true }).waitFor()
+  await submitArticle.click()
+  await publishingPage.getByRole('heading', { name: 'Validation indépendante' }).waitFor()
+  assert.equal(article.status, 'submitted')
+  assert.deepEqual(articlePageErrors, [])
+  await publishingPage.setViewportSize({ width: 1280, height: 900 })
   publicationMeExpired = true
   const publicationPath = `/redaction/publications/${proposalId}`
   await publishingPage.goto(base + publicationPath)
@@ -253,7 +331,7 @@ try {
   await publishingPage.getByText('Aucune image active n’est disponible dans la bibliothèque.').waitFor()
   assert(publicationReopened)
   assert(new URL(publishingPage.url()).pathname === publicationPath)
-  console.log('Workspace smoke passed: signup, login, roles, moderation, audit, proposal review, publication reopening.')
+  console.log('Workspace smoke passed: signup, login, roles, moderation, audit, proposal review, direct drafting, publication reopening.')
 } finally {
   await browser?.close()
   next?.kill()

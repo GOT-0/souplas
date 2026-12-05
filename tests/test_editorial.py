@@ -43,6 +43,44 @@ from souplas.schemas.reporting import ReportResponse, ReportReview
 from test_reporting import draft_report
 
 
+async def test_database_guards_direct_origin_and_refuses_destructive_downgrade(
+    auth_db: AuthDatabase, reporting_actors: ReportingActors
+) -> None:
+    async with auth_db.service() as auth:
+        draft = await EditorialService(auth).create(
+            reporting_actors.editor.principal, PublicationCreate(language="ht", title="Pwojè lekòl")
+        )
+    report = await accepted_report(auth_db, reporting_actors)
+    with pytest.raises(DBAPIError, match="origin is immutable"):
+        async with auth_db.connection.begin_nested():
+            await auth_db.connection.execute(
+                update(Publication)
+                .where(Publication.id == draft.id)
+                .values(source_report_id=report.id, source_report_version=report.version)
+            )
+    with pytest.raises(IntegrityError, match="source_report_pair"):
+        async with auth_db.connection.begin_nested():
+            await auth_db.connection.execute(
+                Publication.__table__.insert().values(
+                    created_by=reporting_actors.editor.principal.user_id,
+                    original_language="fr",
+                    source_report_version=report.version,
+                )
+            )
+
+    def downgrade(connection: Connection) -> None:
+        migration = ScriptDirectory.from_config(Config("alembic.ini")).get_revision(
+            "0021_direct_article_drafts"
+        )
+        assert migration is not None
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.module.downgrade()
+
+    with pytest.raises(RuntimeError, match="direct articles"):
+        await auth_db.connection.run_sync(downgrade)
+    assert await auth_db.connection.scalar(select(Publication.id).where(Publication.id == draft.id))
+
+
 async def accepted_report(db: AuthDatabase, actors: ReportingActors) -> ReportResponse:
     report = await draft_report(db, actors)
     async with db.service() as auth:

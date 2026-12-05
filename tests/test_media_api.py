@@ -107,7 +107,7 @@ async def test_http_media_import_preview_attach_publish_and_withdraw(
     for suffix, actor, body in (
         ("submit", actors.editor, {"expected_version": 3}),
         ("review", actors.admin, {"expected_version": 4, "decision": "approve"}),
-        ("publish", actors.admin, {"expected_version": 5}),
+        ("publish", actors.super_admin, {"expected_version": 5}),
     ):
         assert (
             await client.post(editorial + "/" + suffix, headers=actor.headers, json=body)
@@ -119,7 +119,7 @@ async def test_http_media_import_preview_attach_publish_and_withdraw(
     assert content.headers["content-disposition"] == "inline"
     withdrawn = await client.post(
         editorial + "/withdraw",
-        headers=actors.admin.headers,
+        headers=actors.super_admin.headers,
         json={"expected_version": 6, "reason": "Retrait"},
     )
     assert withdrawn.status_code == 200
@@ -232,7 +232,7 @@ async def test_shared_image_remains_public_until_last_article_is_withdrawn(
     for index, article in enumerate(articles):
         async with auth_db.service() as auth:
             await EditorialService(auth).withdraw(
-                actors.admin.principal,
+                actors.super_admin.principal,
                 article.id,
                 PublicationAction(expected_version=article.version, reason="Retrait"),
             )

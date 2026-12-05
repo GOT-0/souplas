@@ -37,6 +37,7 @@ async def test_http_reporting_workflow_and_confidentiality(
         str(actors.reporter.principal.user_id),
         str(actors.other.principal.user_id),
         str(actors.admin.principal.user_id),
+        str(actors.super_admin.principal.user_id),
     }
     assert all(set(row) == {"user_id", "display_name"} for row in directory.json())
     subject = await client.post(

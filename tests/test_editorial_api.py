@@ -3,12 +3,14 @@ from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete, select
 
 from conftest import AuthDatabase, ReportingActors
 from souplas.api.dependencies import get_auth_service, get_public_publications_service
 from souplas.domains.auth.service import AuthService
 from souplas.domains.editorial.public import PublicPublicationService
 from souplas.main import create_app
+from souplas.models.identity import Permission, Role, RolePermission
 from test_editorial import accepted_report, publication
 
 PREFIX = "/api/v1/editorial/publications"
@@ -33,6 +35,124 @@ async def client(auth_db: AuthDatabase) -> AsyncIterator[AsyncClient]:
         transport=ASGITransport(app=application), base_url="http://test"
     ) as client:
         yield client
+
+
+async def test_direct_article_can_resume_a_partial_draft_and_submit_without_reporting(
+    client: AsyncClient, auth_db: AuthDatabase, reporting_actors: ReportingActors
+) -> None:
+    editor = reporting_actors.editor
+    await auth_db.connection.execute(
+        delete(RolePermission).where(
+            RolePermission.role_id
+            == select(Role.id).where(Role.code == "editor").scalar_subquery(),
+            RolePermission.permission_id
+            == select(Permission.id)
+            .where(Permission.code == "reporting.read_all")
+            .scalar_subquery(),
+        )
+    )
+    response = await client.post(
+        PREFIX, headers=editor.headers, json={"title": "Écoles en Haïti", "language": "fr"}
+    )
+    assert response.status_code == 201
+    draft = response.json()
+    path = PREFIX + "/" + draft["id"]
+    original = draft["translations"][0]
+    assert draft["source_report_id"] is None and draft["source_report_version"] is None
+    assert draft["created_by"] == str(editor.principal.user_id) and draft["status"] == "draft"
+    assert original["slug"] == "ecoles-en-haiti" and original["excerpt"] == original["body"] == ""
+    assert (await client.get(PREFIX, headers=editor.headers)).json()[0]["id"] == draft["id"]
+
+    classified = await client.put(
+        path + "/taxonomy",
+        headers=editor.headers,
+        json={"expected_version": 1, "geographic_scope": "national", "category": "education"},
+    )
+    assert classified.status_code == 200
+    content = {
+        "title": draft["title"],
+        "slug": original["slug"],
+        "excerpt": "La rentrée",
+        "body": "",
+        "expected_version": 2,
+    }
+    saved = await client.put(path + "/translations/fr", headers=editor.headers, json=content)
+    assert saved.status_code == 200
+    resumed = (await client.get(path, headers=editor.headers)).json()
+    assert resumed["translations"][0]["excerpt"] == "La rentrée"
+    assert (
+        await client.post(path + "/submit", headers=editor.headers, json={"expected_version": 3})
+    ).status_code == 409
+    assert (
+        await client.put(path + "/translations/fr", headers=editor.headers, json=content)
+    ).status_code == 409
+    content.update(body="Les classes reprennent lundi.", expected_version=3)
+    assert (
+        await client.put(path + "/translations/fr", headers=editor.headers, json=content)
+    ).status_code == 200
+    submitted = await client.post(
+        path + "/submit", headers=editor.headers, json={"expected_version": 4}
+    )
+    assert submitted.status_code == 200 and submitted.json()["status"] == "submitted"
+    assert (await client.get("/api/v1/publications/fr/ecoles-en-haiti")).status_code == 404
+    history = (await client.get(path + "/revisions", headers=editor.headers)).json()
+    assert history[0]["snapshot"]["translations"][0]["body"] == ""
+    assert history[-1]["snapshot"]["translations"][0]["body"] == content["body"]
+    assert (
+        await client.get("/api/v1/reporting/reports", headers=reporting_actors.admin.headers)
+    ).json() == []
+    reviewed = await client.post(
+        path + "/review",
+        headers=reporting_actors.admin.headers,
+        json={"expected_version": 5, "decision": "approve"},
+    )
+    assert reviewed.status_code == 200
+    release = {"expected_version": reviewed.json()["version"]}
+    assert (
+        await client.post(path + "/publish", headers=reporting_actors.admin.headers, json=release)
+    ).status_code == 403
+    published = await client.post(
+        path + "/publish", headers=reporting_actors.super_admin.headers, json=release
+    )
+    assert published.status_code == 200
+    assert (await client.get("/api/v1/publications/fr/ecoles-en-haiti")).json()["body"] == content[
+        "body"
+    ]
+    cards = (await client.get("/api/v1/publications/search", params={"q": "Écoles"})).json()[
+        "items"
+    ]
+    assert cards[0]["author_display_name"] == "Reporting test"
+    assert (
+        await client.post(
+            path + "/withdraw",
+            headers=reporting_actors.admin.headers,
+            json={"expected_version": published.json()["version"], "reason": "À vérifier"},
+        )
+    ).status_code == 403
+
+
+async def test_direct_article_generated_slugs_and_permissions(
+    client: AsyncClient, reporting_actors: ReportingActors
+) -> None:
+    actor = reporting_actors.editor
+    data = {"title": "Débat public", "language": "fr"}
+    for headers in ({}, reporting_actors.reader.headers, reporting_actors.reporter.headers):
+        response = await client.post(PREFIX, headers=headers, json=data)
+        assert response.status_code == (403 if headers else 401)
+    for language, expected in (
+        ("fr", "debat-public"),
+        ("fr", "debat-public-2"),
+        ("ht", "debat-public"),
+    ):
+        response = await client.post(
+            PREFIX, headers=actor.headers, json={**data, "language": language}
+        )
+        assert (
+            response.status_code == 201 and response.json()["translations"][0]["slug"] == expected
+        )
+    assert (
+        await client.post(PREFIX, headers=actor.headers, json={**data, "slug": "debat-public"})
+    ).status_code == 409
 
 
 async def test_http_multilingual_edit_restore_and_revisions(
@@ -278,7 +398,7 @@ async def test_http_workflow_and_public_multilingual_content(
     )
     assert denied.status_code == 403
     published = await client.post(
-        path + "/publish", headers=actors.admin.headers, json={"expected_version": 4}
+        path + "/publish", headers=actors.super_admin.headers, json={"expected_version": 4}
     )
     assert published.status_code == 200 and published.json()["published_version"] == 4
     french = await client.get(public_path + "/fr/acces-eau")
@@ -319,7 +439,7 @@ async def test_http_workflow_and_public_multilingual_content(
     assert (await client.get(public_path + "/fr/acces-eau")).status_code == 200
     withdrawn = await client.post(
         path + "/withdraw",
-        headers=actors.admin.headers,
+        headers=actors.super_admin.headers,
         json={"expected_version": 6, "reason": "Verifier les informations"},
     )
     assert withdrawn.status_code == 200 and withdrawn.json()["status"] == "withdrawn"
@@ -385,7 +505,7 @@ async def test_public_taxonomy_filters_use_approved_snapshot(
     for expected_version, endpoint, actor, body in (
         (2, "submit", actors.editor, {}),
         (3, "review", actors.admin, {"decision": "approve"}),
-        (4, "publish", actors.admin, {}),
+        (4, "publish", actors.super_admin, {}),
     ):
         response = await client.post(
             path + "/" + endpoint,
@@ -466,7 +586,7 @@ async def test_three_geographic_scopes_can_be_published_and_filtered(
         for version, action, actor, extra in (
             (1, "submit", actors.editor, {}),
             (2, "review", actors.admin, {"decision": "approve"}),
-            (3, "publish", actors.admin, {}),
+            (3, "publish", actors.super_admin, {}),
         ):
             response = await client.post(
                 f"{path}/{action}",
@@ -513,7 +633,7 @@ async def test_public_search_matches_accented_text_and_returns_cards(
     for version, endpoint, actor, payload in (
         (2, "submit", actors.editor, {}),
         (3, "review", actors.admin, {"decision": "approve"}),
-        (4, "publish", actors.admin, {}),
+        (4, "publish", actors.super_admin, {}),
     ):
         response = await client.post(
             path + "/" + endpoint,

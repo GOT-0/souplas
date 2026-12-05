@@ -8,30 +8,34 @@ par l'equipe ; aucun service de traduction automatique n'est appele.
 
 ## Permissions et origine
 
-| Permission | Reporter / Lecteur | Editeur | Administrateur |
-|---|---|---|---|
-| `publications.read` | Non | Oui | Oui |
-| `publications.write` | Non | Oui | Oui |
-| `publications.restore` | Non | Oui | Oui |
-| `publications.submit` | Non | Oui | Oui |
-| `publications.review` | Non | Oui | Oui |
-| `publications.reopen` | Non | Oui | Oui |
-| `publications.publish` | Non | Non | Oui |
-| `publications.withdraw` | Non | Non | Oui |
+| Permission | Reporter / Lecteur | Rédacteur | Admin | Super Admin |
+|---|---|---|---|---|
+| `publications.read` | Non | Oui | Oui | Oui |
+| `publications.write` | Non | Oui | Oui | Oui |
+| `publications.restore` | Non | Oui | Oui | Oui |
+| `publications.submit` | Non | Oui | Oui | Oui |
+| `publications.review` | Non | Non | Oui | Oui |
+| `publications.reopen` | Non | Oui | Oui | Oui |
+| `publications.publish` | Non | Non | Non | Oui |
+| `publications.withdraw` | Non | Non | Non | Oui |
 
 Les routes `/api/v1/editorial` exigent une session valide et les permissions correspondantes.
 Les comptes suspendus, sessions expirees/revoquees et roles revoques sont refuses.
 Les privileges sont relus en base a chaque operation.
 
-Creer une publication exige `publications.write` et `reporting.read_all`.
-Restaurer exige `publications.restore` et `publications.write`. Les autres
-consultations exigent `publications.read`, les modifications `publications.write`.
+Depuis **Rédaction → Nouvel article**, saisissez le titre de travail et choisissez
+la langue originale. **Créer le brouillon** ouvre la fiche. Vous pouvez enregistrer
+le texte en plusieurs fois et retrouver la fiche dans **Publications**. Pour
+soumettre l’article, enregistrez le classement géographique, la rubrique, le résumé
+et le texte de chaque langue présente.
 
-Une publication provient obligatoirement d'un rapport accepte et de son instantane
-accepte conserve. Le couple `source_report_id` / `source_report_version` est fixe
-lors de la creation, verifie par une cle etrangere composite et protege contre
-les modifications. Le createur, la date de creation et la langue originale
-sont egalement conserves. Le MVP autorise une publication par rapport.
+La création directe exige `publications.write`. La création depuis un rapport
+exige aussi `reporting.read_all` et une révision acceptée. Un rapport peut être
+utilisé une seule fois. Dès la création, le couple `source_report_id` /
+`source_report_version` est immuable. Ses deux valeurs sont nulles pour un article
+direct. Le créateur, la date de création et la langue originale sont conservés.
+La consultation exige `publications.read`, et la restauration exige
+`publications.restore` et `publications.write`.
 
 Le texte de la publication est fourni explicitement par l'editeur. Les notes et
 sources du rapport ne sont pas copiees dans les publications ni leurs revisions.
@@ -39,17 +43,13 @@ Le rapport initial et ses versions restent intacts.
 
 ## Classement pour les pages publiques
 
-Une publication porte un périmètre géographique (`regional` ou `national`), une
-catégorie principale et zéro à cinq sujets associés. Les identifiants restent
-stables quelle que soit la langue ; les libellés sont traduits dans le site.
-Catégories régionales : `vie-locale`, `economie`, `societe`, `culture`, `sport`,
-`institutions`. Catégories nationales : `politique`, `economie`, `societe`.
-Sujets : `environnement`, `sante`, `education`, `initiatives-citoyennes` et
-`faits-marquants`. Ce dernier est réservé au périmètre national et représente
-une sélection éditoriale, pas une catégorie permanente.
+Un article régional requiert un département haïtien. Un article national est
+rattaché à Haïti. Un article international requiert un pays étranger et peut
+préciser la ville. La rédaction choisit la rubrique principale et peut ajouter
+des sujets. Le classement peut être complété après la création du brouillon.
 
-Le formulaire de création demande le classement ; `PUT /publications/{id}/taxonomy`
-permet de le modifier sur un brouillon ou un article en corrections, avec
+`PUT /publications/{id}/taxonomy` enregistre le classement sur un brouillon
+ou un article en corrections, avec
 `expected_version` et la permission `publications.write`. La modification
 produit une révision et une trace d'audit. La restauration d'une révision
 restaure également son classement. La liste publique filtre toujours
@@ -71,7 +71,10 @@ utilise dans deux langues differentes.
 
 Un slug contient 1 a 160 caracteres, uniquement des lettres ASCII minuscules,
 chiffres et groupes separes par des tirets. Les titres sont limites a 200
-caracteres, les resumes a 2000 et les corps a 100000 ; les textes vides sont refuses.
+caractères, les résumés à 2 000 et le corps à 100 000. Le titre est obligatoire.
+Le brouillon direct peut conserver un résumé et un corps vides. En l’absence
+de slug, le serveur le génère d’après le titre et ajoute un suffixe numérique
+en cas de doublon dans la même langue.
 Le contenu est du texte, sans traitement HTML. Le client qui l'affiche doit le
 rendre comme du texte et ne pas l'injecter comme HTML.
 
@@ -127,7 +130,14 @@ y compris auteur ou statut fournis par le client, sont refuses.
 
 ### Exemple de parcours
 
-Creer depuis un rapport accepte :
+Pour créer un brouillon direct, envoyer cette requête à `POST /api/v1/editorial/publications`.
+
+```json
+{"title": "La rentrée à Jacmel", "language": "fr"}
+```
+
+Pour créer un article depuis un rapport accepté, fournir également le rapport
+et le contenu de départ.
 
 ```json
 {
@@ -135,6 +145,9 @@ Creer depuis un rapport accepte :
   "language": "fr",
   "slug": "acces-a-leau",
   "title": "Acces a l'eau dans la commune",
+  "geographic_scope": "regional",
+  "department_code": "HT-SE",
+  "category": "societe",
   "excerpt": "Les resultats de notre enquete locale.",
   "body": "Texte de l'article prepare par l'equipe editoriale."
 }
@@ -185,9 +198,10 @@ Cette table contient uniquement les traductions effectivement mises en ligne.
 Une cle etrangere reference leur revision, et un trigger exige que le contenu
 corresponde exactement a une traduction d'un instantane approuve.
 
-Aucune route de suppression n'est exposee. Le downgrade refuse de retirer les
-donnees et decisions existantes. Les migrations preservent le catalogue RBAC
-et les attributions existantes.
+La migration `0021_direct_article_drafts` permet les articles directs et
+protège leur origine. Son retour arrière est refusé si de tels articles existent.
+La migration `0022_editorial_release_grants` retire la relecture au rédacteur
+et réserve la publication et le retrait effectif au Super Admin.
 
 ## Validation et mise en ligne
 
@@ -206,19 +220,20 @@ Le redacteur, le soumetteur et toute personne ayant contribue au texte dans
 l'historique ne peuvent pas relire ce meme article, meme avec le role administrateur.
 Le role `super_admin` peut relire sa propre contribution ; cette exception est inscrite dans
 l'evenement d'audit et conserve la revision editoriale. Les autres roles doivent prevoir
-un autre editeur ou administrateur pour la relecture.
+un Admin ou un Super Admin pour la relecture.
 
 Seuls `draft` et `changes_requested` acceptent les modifications ou restaurations.
 Une modification apres une demande de corrections repasse en `draft` et exige
 une nouvelle soumission. Une reouverture annule l'approbation courante.
 
-Apres creation d'un article a la version 1, l'editeur soumet avec :
+Si le contenu et le classement sont déjà complets à la version 1, le rédacteur
+peut soumettre cette version.
 
 ```json
 {"expected_version": 1}
 ```
 
-Un autre editeur ou administrateur approuve avec :
+Un Admin indépendant ou un Super Admin peut ensuite approuver la version soumise.
 
 ```json
 {"expected_version": 2, "decision": "approve"}
@@ -231,7 +246,7 @@ Ou demande des corrections avec un motif obligatoire :
 ```
 
 Sans motif, cette decision est refusee avec `409`. Les motifs vides sont refuses
-avec `422`. L'administrateur met ensuite en ligne avec `{"expected_version": 3}`.
+avec `422`. Le Super Admin met ensuite en ligne avec `{"expected_version": 3}`.
 La version globale devient 4 ; `published_version` reference l'instantane approuve 3.
 `reopen` et `withdraw` exigent `expected_version` et un `reason` non vide.
 

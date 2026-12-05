@@ -13,6 +13,7 @@ Le site Next.js dans `web/` contient maintenant `/compte/*` et `/redaction/*`. F
 | `/compte/commentaires` | Suivi des commentaires et signalements, modification et retrait de ses commentaires |
 | `/redaction` | Tableau de bord selon les permissions de l'utilisateur |
 | `/redaction/propositions`, `/redaction/rapports` | Création, rédaction et décisions des reporters et éditeurs |
+| `/redaction/publications/nouvelle` | Créer un brouillon avec un titre et une langue, puis le reprendre depuis Publications |
 | `/redaction/publications`, `/redaction/medias` | Traductions, validation, publication et images |
 | `/redaction/newsletter`, `/redaction/newsletter/{id}` | Brouillons de campagne, choix des articles publiés, validation et historique ; auto validation auditée pour `super_admin` |
 | `/redaction/publicite`, `/redaction/publicite/{id}` | Brouillons d'annonces, calendrier, activation, suspension, archivage et historique ; auto activation auditée pour `super_admin` |

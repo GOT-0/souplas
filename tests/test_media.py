@@ -262,7 +262,7 @@ async def publish_article(db: AuthDatabase, actors: ReportingActors, article):
             article.id,
             PublicationReview(expected_version=article.version, decision="approve"),
         )
-        return await service.publish(actors.admin.principal, article.id, article.version)
+        return await service.publish(actors.super_admin.principal, article.id, article.version)
 
 
 async def test_private_library_ownership_and_editor_read_all(
@@ -417,7 +417,7 @@ async def test_attachments_are_versioned_and_keep_public_caption_until_republica
         ].caption == "Legende corrigee"
     async with auth_db.service() as auth:
         await EditorialService(auth).withdraw(
-            actors.admin.principal,
+            actors.super_admin.principal,
             article.id,
             PublicationAction(expected_version=article.version, reason="Retrait"),
         )

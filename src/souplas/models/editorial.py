@@ -62,10 +62,10 @@ class Publication(TimestampMixin, Base):
     __mapper_args__ = {"eager_defaults": True}
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    source_report_id: Mapped[uuid.UUID] = mapped_column(
+    source_report_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("reporting_reports.id", ondelete="RESTRICT"), unique=True
     )
-    source_report_version: Mapped[int] = mapped_column()
+    source_report_version: Mapped[int | None] = mapped_column()
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     original_language: Mapped[str] = mapped_column(String(5))
     geographic_scope: Mapped[str | None] = mapped_column(String(15))
@@ -96,6 +96,10 @@ class Publication(TimestampMixin, Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
+        CheckConstraint(
+            "(source_report_id IS NULL) = (source_report_version IS NULL)",
+            name="source_report_pair",
+        ),
         ForeignKeyConstraint(
             ["source_report_id", "source_report_version"],
             ["reporting_revisions.report_id", "reporting_revisions.version"],

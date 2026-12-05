@@ -82,9 +82,11 @@ async def test_catalog_and_explicit_admin_grants(connection: AsyncConnection) ->
     assert set(PermissionCode) <= set(await connection.scalars(select(Permission.code)))
     admin_id = await make_user(connection, ("admin",))
     async with new_session(connection) as session:
-        assert await get_permissions(session, admin_id) == frozenset(
-            code for code in PermissionCode if code != PermissionCode.SUPER_ADMIN_MANAGE
-        )
+        assert await get_permissions(session, admin_id) == set(PermissionCode) - {
+            PermissionCode.SUPER_ADMIN_MANAGE,
+            PermissionCode.PUBLICATIONS_PUBLISH,
+            PermissionCode.PUBLICATIONS_WITHDRAW,
+        }
     super_id = await make_user(connection, ("super_admin",))
     async with new_session(connection) as session:
         assert await get_permissions(session, super_id) == frozenset(PermissionCode)
@@ -163,7 +165,6 @@ async def test_baseline_roles_cannot_manage_roles(connection: AsyncConnection, r
                 PermissionCode.PUBLICATIONS_WRITE,
                 PermissionCode.PUBLICATIONS_RESTORE,
                 PermissionCode.PUBLICATIONS_SUBMIT,
-                PermissionCode.PUBLICATIONS_REVIEW,
                 PermissionCode.PUBLICATIONS_REOPEN,
                 PermissionCode.MEDIA_UPLOAD,
                 PermissionCode.MEDIA_READ_OWN,
@@ -248,7 +249,6 @@ async def test_union_of_roles_and_priority_grants_no_access(connection: AsyncCon
             PermissionCode.PUBLICATIONS_WRITE,
             PermissionCode.PUBLICATIONS_RESTORE,
             PermissionCode.PUBLICATIONS_SUBMIT,
-            PermissionCode.PUBLICATIONS_REVIEW,
             PermissionCode.PUBLICATIONS_REOPEN,
             PermissionCode.MEDIA_UPLOAD,
             PermissionCode.MEDIA_READ_OWN,

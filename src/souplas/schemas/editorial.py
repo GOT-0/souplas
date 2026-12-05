@@ -65,6 +65,8 @@ PublicationStatus = Literal[
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Excerpt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 Body = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100000)]
+DraftExcerpt = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+DraftBody = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100000)]
 Slug = Annotated[
     str,
     StringConstraints(
@@ -132,10 +134,20 @@ class CoverMediaCreate(EditorialInput):
     caption: Caption | None = None
 
 
-class PublicationCreate(TranslationContent, TaxonomyInput):
-    source_report_id: uuid.UUID
+class PublicationCreate(TaxonomyInput):
+    source_report_id: uuid.UUID | None = None
     language: Language
+    title: Title
+    slug: Slug | None = None
+    excerpt: DraftExcerpt = ""
+    body: DraftBody = ""
     cover_media: CoverMediaCreate | None = None
+
+    @model_validator(mode="after")
+    def validate_report_content(self) -> "PublicationCreate":
+        if self.source_report_id is not None and not (self.slug and self.excerpt and self.body):
+            raise ValueError("Depuis un rapport, renseignez le slug, le résumé et le contenu")
+        return self
 
 
 class VersionInput(EditorialInput):
@@ -152,7 +164,11 @@ class TranslationCreate(TranslationContent, VersionInput):
     reason: Reason | None = None
 
 
-class TranslationUpdate(TranslationContent, VersionInput):
+class TranslationUpdate(VersionInput):
+    slug: Slug
+    title: Title
+    excerpt: DraftExcerpt
+    body: DraftBody
     reason: Reason | None = None
 
 
@@ -189,8 +205,8 @@ class TranslationResponse(EditorialResponse):
 class PublicationSummary(EditorialResponse):
     id: uuid.UUID
     title: str
-    source_report_id: uuid.UUID
-    source_report_version: int
+    source_report_id: uuid.UUID | None
+    source_report_version: int | None
     created_by: uuid.UUID
     original_language: Language
     geographic_scope: GeographicScope | None = None

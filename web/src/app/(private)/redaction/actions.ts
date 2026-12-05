@@ -40,6 +40,14 @@ export async function workspaceAction(data: FormData): Promise<void> {
       const endpoint = kind === 'report-save' ? '' : kind === 'report-submit' ? '/submit' : '/review'
       const payload = kind === 'report-save' ? { expected_version: version(data), ...body(data, ['title', 'body']), language: choose(value(data, 'language'), ['fr', 'ht', 'en']), sources: sources(data) } : kind === 'report-submit' ? { expected_version: version(data) } : { expected_version: version(data), decision: kind === 'report-accept' ? 'accept' : 'request_changes', reason: value(data, 'reason') || null }
       await actionApi(`/reporting/reports/${reportId}${endpoint}`, json(kind === 'report-save' ? 'PUT' : 'POST', payload))
+    } else if (kind === 'publication-start') {
+      target = '/redaction/publications/nouvelle'
+      const publication = await actionApi<Publication>('/editorial/publications', json('POST', {
+        language: choose(value(data, 'language'), ['fr', 'ht', 'en']),
+        title: value(data, 'title'),
+      }))
+      revalidatePath('/redaction/publications')
+      target = `/redaction/publications/${publication.id}`
     } else if (kind === 'publication-create') {
       if (value(data, 'media_id') && !value(data, 'alt_text')) throw new Error('Décrivez l’image sélectionnée dans le texte alternatif.')
       const coverMedia = value(data, 'media_id') ? { media_id: id(data, 'media_id'), alt_text: value(data, 'alt_text'), caption: value(data, 'caption') || null } : null

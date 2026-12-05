@@ -103,7 +103,7 @@ async def test_account_to_publication_and_immediate_reader_comment(
     password = secrets.token_urlsafe(24)
     admin_email = f"journey-admin-{uuid.uuid4()}@example.org"
     async with auth_db.service() as service:
-        await service.bootstrap_admin(admin_email, password, "Journey admin")
+        admin_id = await service.bootstrap_admin(admin_email, password, "Journey admin")
     admin = await login(client, admin_email, password)
 
     reporter_id, reporter = await register_and_assign_role(
@@ -200,6 +200,13 @@ async def test_account_to_publication_and_immediate_reader_comment(
         json={"expected_version": submitted_article.json()["version"], "decision": "approve"},
     )
     assert reviewed.status_code == 200
+    denied = await client.post(
+        editorial + f"/{article_id}/publish",
+        headers=admin,
+        json={"expected_version": reviewed.json()["version"]},
+    )
+    assert denied.status_code == 403
+    await auth_db.grant_super_admin(admin_id)
     published = await client.post(
         editorial + f"/{article_id}/publish",
         headers=admin,

@@ -1,15 +1,19 @@
+import re
+import unicodedata
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from itertools import count
 from typing import Any
 
-from sqlalchemy import delete, exists, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 
 from souplas.domains.auth.service import AuthService, Principal
 from souplas.domains.editorial.errors import (
     EditorialError,
+    EditorialIncompleteDraft,
     EditorialInvalidReport,
     EditorialNotFound,
     EditorialSlugConflict,
@@ -63,6 +67,11 @@ class EditorialService:
                     select(User.id).where(User.id == principal.user_id).with_for_update()
                 )
                 await self.auth.authorize(principal, permission)
+                if permission in (P.PUBLICATIONS_PUBLISH, P.PUBLICATIONS_WITHDRAW):
+                    if not await self.session.scalar(
+                        select(func.souplas_is_super_admin(principal.user_id))
+                    ):
+                        raise PermissionDenied(permission)
                 yield
         except IntegrityError as exc:
             constraint = getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None)
@@ -283,61 +292,90 @@ class EditorialService:
         return response
 
     async def _insert_translation(
-        self, publication: Publication, language: Language, **values: Any
+        self,
+        publication: Publication,
+        language: Language,
+        *,
+        slug: str | None,
+        title: str,
+        **values: Any,
     ) -> None:
-        translation_id = await self.session.scalar(
-            insert(PublicationTranslation)
-            .values(
-                id=uuid.uuid4(),
-                publication_id=publication.id,
-                language=language,
-                **values,
+        if slug is None:
+            normalized = unicodedata.normalize("NFKD", title.casefold().replace("œ", "oe"))
+            plain = "".join(char for char in normalized if not unicodedata.combining(char))
+            base = re.sub(r"[^a-z0-9]+", "-", plain).strip("-") or "article"
+        else:
+            base = slug
+        for number in count(1):
+            suffix = "" if number == 1 else f"-{number}"
+            candidate = base[: 160 - len(suffix)].rstrip("-") + suffix
+            if slug is None and await self.session.scalar(
+                select(LiveTranslation.id).where(
+                    LiveTranslation.language == language, LiveTranslation.slug == candidate
+                )
+            ):
+                continue
+            translation_id = await self.session.scalar(
+                insert(PublicationTranslation)
+                .values(
+                    id=uuid.uuid4(),
+                    publication_id=publication.id,
+                    language=language,
+                    slug=candidate,
+                    title=title,
+                    **values,
+                )
+                .on_conflict_do_nothing()
+                .returning(PublicationTranslation.id)
             )
-            .on_conflict_do_nothing()
-            .returning(PublicationTranslation.id)
+            if translation_id is not None:
+                return
+            if slug is not None:
+                raise EditorialSlugConflict()
+
+    async def _accepted_report(self, principal: Principal, report_id: uuid.UUID) -> Report:
+        await self.auth.authorize(principal, P.REPORTING_READ_ALL)
+        # Match reporting's proposal -> report lock order.
+        proposal_id = await self.session.scalar(
+            select(Report.proposal_id).where(Report.id == report_id)
         )
-        if translation_id is None:
-            raise EditorialSlugConflict()
+        if proposal_id is None:
+            raise EditorialNotFound()
+        await self.session.scalar(
+            select(Proposal.id).where(Proposal.id == proposal_id).with_for_update()
+        )
+        report = await self.session.scalar(
+            select(Report).where(Report.id == report_id).with_for_update()
+        )
+        if report is None:
+            raise EditorialNotFound()
+        revision = await self.session.scalar(
+            select(ReportRevision).where(
+                ReportRevision.report_id == report.id, ReportRevision.version == report.version
+            )
+        )
+        if (
+            report.status != ReportStatus.ACCEPTED
+            or revision is None
+            or revision.snapshot.get("status") != ReportStatus.ACCEPTED
+        ):
+            raise EditorialInvalidReport()
+        if await self.session.scalar(
+            select(Publication.id).where(Publication.source_report_id == report.id)
+        ):
+            raise EditorialError()
+        return report
 
     async def create(self, principal: Principal, data: PublicationCreate) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WRITE):
-            await self.auth.authorize(principal, P.REPORTING_READ_ALL)
-            # Match reporting's proposal -> report lock order. No existing reporting row is changed.
-            proposal_id = await self.session.scalar(
-                select(Report.proposal_id).where(Report.id == data.source_report_id)
+            report = (
+                await self._accepted_report(principal, data.source_report_id)
+                if data.source_report_id is not None
+                else None
             )
-            if proposal_id is None:
-                raise EditorialNotFound()
-            await self.session.scalar(
-                select(Proposal.id).where(Proposal.id == proposal_id).with_for_update()
-            )
-            report = await self.session.scalar(
-                select(Report).where(Report.id == data.source_report_id).with_for_update()
-            )
-            if report is None:
-                raise EditorialNotFound()
-            revision = await self.session.scalar(
-                select(ReportRevision).where(
-                    ReportRevision.report_id == report.id,
-                    ReportRevision.version == report.version,
-                )
-            )
-            if (
-                report.status != ReportStatus.ACCEPTED
-                or revision is None
-                or (revision.snapshot.get("status") != ReportStatus.ACCEPTED)
-            ):
-                raise EditorialInvalidReport()
-            if (
-                await self.session.scalar(
-                    select(Publication.id).where(Publication.source_report_id == report.id)
-                )
-                is not None
-            ):
-                raise EditorialError()
             publication = Publication(
-                source_report_id=report.id,
-                source_report_version=report.version,
+                source_report_id=report.id if report else None,
+                source_report_version=report.version if report else None,
                 created_by=principal.user_id,
                 original_language=data.language,
                 geographic_scope=data.geographic_scope,
@@ -437,9 +475,7 @@ class EditorialService:
             if country_code is not None:
                 query = query.where(Publication.country_code == country_code)
             if geography_needs_review is not None:
-                query = query.where(
-                    Publication.geography_needs_review == geography_needs_review
-                )
+                query = query.where(Publication.geography_needs_review == geography_needs_review)
             if language is not None:
                 query = query.where(
                     exists().where(
@@ -645,9 +681,7 @@ class EditorialService:
         publication.category = category
         publication.topics = [str(topic) for topic in previous.topics]
         publication.country_code = (
-            "HT"
-            if previous.geographic_scope in ("regional", "national")
-            else previous.country_code
+            "HT" if previous.geographic_scope in ("regional", "national") else previous.country_code
         )
         publication.department_code = previous.department_code
         publication.locality = previous.locality
@@ -732,10 +766,14 @@ class EditorialService:
         async with self._transaction(principal, P.PUBLICATIONS_SUBMIT):
             publication = await self._publication(publication_id)
             self._mutable(publication, expected_version)
-            if not await self._translations(publication.id):
-                raise EditorialError()
-            if publication.geography_needs_review or publication.category is None:
-                raise EditorialError()
+            translations = await self._translations(publication.id)
+            if (
+                publication.geography_needs_review
+                or publication.category is None
+                or not translations
+                or any(not item.excerpt.strip() or not item.body.strip() for item in translations)
+            ):
+                raise EditorialIncompleteDraft()
             publication.status = "submitted"
             publication.submitted_by = principal.user_id
             publication.approved_by = None

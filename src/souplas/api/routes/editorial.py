@@ -3,11 +3,13 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query
 
-from souplas.api.dependencies import CurrentPrincipal, EditorialDomain
+from souplas.api.dependencies import CurrentPrincipal, EditorialDomain, HomepageSelectionDomain
 from souplas.schemas.editorial import (
     EditorialRubric,
     EventResponse,
     GeographicScope,
+    HomepageSelectionResponse,
+    HomepageSelectionUpdate,
     Language,
     PublicationAction,
     PublicationCreate,
@@ -33,6 +35,20 @@ router = APIRouter()
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 RevisionVersion = Annotated[int, Path(ge=1)]
+
+
+@router.get("/homepage-selection", response_model=HomepageSelectionResponse)
+async def homepage_selection(
+    service: HomepageSelectionDomain, principal: CurrentPrincipal
+) -> HomepageSelectionResponse:
+    return await service.read(principal)
+
+
+@router.put("/homepage-selection", response_model=HomepageSelectionResponse)
+async def update_homepage_selection(
+    body: HomepageSelectionUpdate, service: HomepageSelectionDomain, principal: CurrentPrincipal
+) -> HomepageSelectionResponse:
+    return await service.update(principal, body)
 
 
 @router.get("/withdrawal-requests", response_model=list[WithdrawalListItem])
@@ -93,8 +109,16 @@ async def publications(
     offset: Offset = 0,
 ) -> list[PublicationSummary]:
     return await service.list_publications(
-        principal, language, source_report_id, limit, offset, status,
-        geographic_scope, category, department_code, country_code,
+        principal,
+        language,
+        source_report_id,
+        limit,
+        offset,
+        status,
+        geographic_scope,
+        category,
+        department_code,
+        country_code,
         geography_needs_review,
     )
 

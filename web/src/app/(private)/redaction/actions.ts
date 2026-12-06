@@ -85,6 +85,29 @@ export async function workspaceAction(data: FormData): Promise<void> {
       const reason = value(data, 'reason')
       if (!reason) throw new Error('Indiquez le motif de la réouverture.')
       await actionApi(`/editorial/publications/${publicationId}/reopen`, json('POST', { expected_version: version(data), reason }))
+    } else if (kind.startsWith('homepage-')) {
+      target = '/redaction/publications/une'
+      const current = await actionApi<{ version: number; publication_ids: string[] }>('/editorial/homepage-selection')
+      if (current.version !== version(data)) throw new Error('La une a changé. Rechargez la page.')
+      const ids = [...current.publication_ids]
+      if (kind === 'homepage-add') {
+        const chosen = id(data, 'publication_id')
+        if (ids.includes(chosen) || ids.length >= 3) throw new Error('La une accepte trois articles distincts au maximum.')
+        ids.push(chosen)
+      } else if (kind === 'homepage-remove') {
+        const index = ids.indexOf(id(data, 'publication_id'))
+        if (index < 0) throw new Error('Article absent de la une.')
+        ids.splice(index, 1)
+      } else if (kind === 'homepage-up' || kind === 'homepage-down') {
+        const index = ids.indexOf(id(data, 'publication_id'))
+        const other = index + (kind === 'homepage-up' ? -1 : 1)
+        if (index < 0 || other < 0 || other >= ids.length) throw new Error('Déplacement impossible.')
+        ;[ids[index], ids[other]] = [ids[other], ids[index]]
+      } else if (kind === 'homepage-reset') {
+        ids.length = 0
+      } else throw new Error('unknown action')
+      await actionApi('/editorial/homepage-selection', json('PUT', { expected_version: current.version, publication_ids: ids }))
+      revalidatePath('/fr'); revalidatePath('/ht'); revalidatePath('/en')
     } else if (kind === 'publication-restore') {
       const publicationId = id(data, 'id')
       target = `/redaction/publications/${publicationId}`

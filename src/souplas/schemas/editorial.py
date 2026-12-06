@@ -295,6 +295,17 @@ class PublicPublicationCard(PublicPublicationSummary):
     cover_media: PublicMedia | None = None
 
 
+class HomepageSelectionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    version: int
+    publication_ids: list[uuid.UUID]
+
+
+class HomepageSelectionUpdate(BaseModel):
+    expected_version: int = Field(ge=1)
+    publication_ids: list[uuid.UUID] = Field(max_length=3)
+
+
 class PublicPublicationPage(BaseModel):
     items: list[PublicPublicationCard]
     total: int

@@ -2,7 +2,7 @@ import unicodedata
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Select, func, or_, select, text
+from sqlalchemy import Integer, Select, cast, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
@@ -12,8 +12,10 @@ from souplas.domains.editorial.errors import EditorialNotFound
 from souplas.models.editorial import (
     Country,
     HaitiDepartment,
+    HomepageSelection,
     LiveTranslation,
     Publication,
+    PublicationEvent,
     PublicationRevision,
 )
 from souplas.models.identity import UserProfile
@@ -39,6 +41,113 @@ _ACCENT_TARGET = "aaaaaaeeeeiiiiooooouuuuyycn"
 class PublicPublicationService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def homepage(self, language: Language) -> list[PublicPublicationCard]:
+        async with self.session.begin():
+            selection = await self.session.get(HomepageSelection, 1)
+            ids = selection.publication_ids if selection else []
+            first_release = (
+                select(
+                    PublicationEvent.publication_id.label("publication_id"),
+                    func.min(PublicationEvent.occurred_at).label("first_at"),
+                )
+                .join(
+                    PublicationRevision,
+                    (PublicationRevision.publication_id == PublicationEvent.publication_id)
+                    & (
+                        PublicationRevision.version
+                        == cast(PublicationEvent.details["approved_version"].astext, Integer)
+                    ),
+                )
+                .where(
+                    PublicationEvent.action == "publication.published",
+                    PublicationRevision.snapshot["translations"].contains([{"language": language}]),
+                )
+                .group_by(PublicationEvent.publication_id)
+                .subquery()
+            )
+            query = (
+                self._query()
+                .with_only_columns(
+                    Publication.id,
+                    LiveTranslation.language,
+                    LiveTranslation.slug,
+                    LiveTranslation.title,
+                    LiveTranslation.excerpt,
+                    func.coalesce(first_release.c.first_at, Publication.published_at).label(
+                        "published_at"
+                    ),
+                    PublicationRevision.snapshot["geographic_scope"].astext.label(
+                        "geographic_scope"
+                    ),
+                    PublicationRevision.snapshot["category"].astext.label("category"),
+                    func.coalesce(
+                        PublicationRevision.snapshot["topics"], text("'[]'::jsonb")
+                    ).label("topics"),
+                    func.coalesce(
+                        PublicationRevision.snapshot["country_code"].astext,
+                        Publication.country_code,
+                    ).label("country_code"),
+                    PublicationRevision.snapshot["department_code"].astext.label("department_code"),
+                    PublicationRevision.snapshot["locality"].astext.label("locality"),
+                    Country.continent.label("continent"),
+                )
+                .outerjoin(first_release, first_release.c.publication_id == Publication.id)
+                .where(LiveTranslation.language == language)
+            )
+            selected = []
+            if ids:
+                rows = await self.session.execute(query.where(Publication.id.in_(ids)))
+                by_id = {
+                    row["id"]: PublicPublicationCard.model_validate(dict(row))
+                    for row in rows.mappings()
+                }
+                selected = [by_id[identifier] for identifier in ids if identifier in by_id]
+            if selected:
+                cards = selected
+            else:
+                rows = await self.session.execute(
+                    query.order_by(
+                        func.coalesce(first_release.c.first_at, Publication.published_at).desc(),
+                        Publication.id,
+                    ).limit(3)
+                )
+                cards = [PublicPublicationCard.model_validate(dict(row)) for row in rows.mappings()]
+            if cards:
+                media_rows = await self.session.execute(
+                    select(LiveMedia, MediaAsset)
+                    .join(MediaAsset, MediaAsset.id == LiveMedia.media_id)
+                    .join(Publication, Publication.id == LiveMedia.publication_id)
+                    .where(
+                        LiveMedia.publication_id.in_([card.id for card in cards]),
+                        LiveMedia.language == language,
+                        LiveMedia.version == Publication.published_version,
+                        MediaAsset.status == "active",
+                    )
+                    .order_by(
+                        LiveMedia.publication_id, LiveMedia.is_cover.desc(), LiveMedia.position
+                    )
+                )
+                covers: dict[uuid.UUID, PublicMedia] = {}
+                for placement, asset in media_rows:
+                    if placement.publication_id not in covers:
+                        covers[placement.publication_id] = PublicMedia(
+                            media_id=asset.id,
+                            language=placement.language,
+                            position=placement.position,
+                            is_cover=placement.is_cover,
+                            alt_text=placement.alt_text,
+                            caption=placement.caption,
+                            credit=asset.credit,
+                            license=asset.license,
+                            content_type=asset.content_type,
+                            width=asset.width,
+                            height=asset.height,
+                            url=f"{get_settings().api_v1_prefix}/media/{asset.id}/content",
+                        )
+                for card in cards:
+                    card.cover_media = covers.get(card.id)
+            return cards
 
     async def countries(self) -> list[dict[str, str]]:
         async with self.session.begin():

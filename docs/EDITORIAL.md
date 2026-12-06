@@ -260,6 +260,12 @@ Un ancien slug reste reserve dans la consultation publique tant que sa version
 reste en ligne. Si une autre publication utilise ce slug dans son brouillon,
 sa mise en ligne renvoie `409` et est entierement annulee.
 
+## Gestion de la une
+
+L’Admin et le Super Admin disposent de `homepage.manage` et ouvrent **Publications → Gérer la une**. Ils recherchent un article public par titre, en choisissent jusqu’à trois, les ordonnent, les retirent ou reviennent au mode automatique. `GET/PUT /api/v1/editorial/homepage-selection` conserve l’ordre commun et exige `expected_version` pour refuser les modifications concurrentes. Chaque changement est historisé avec son acteur et son heure. L’archivage retire l’article de cette sélection dans la même transaction.
+
+`GET /api/v1/publications/homepage?language=fr` retourne uniquement les choix disponibles dans la langue demandée, dans leur ordre. Si aucun choix n’y est disponible, les trois articles publics les plus récents sont proposés automatiquement. La une est résolue indépendamment de la pagination des listes. Migration : `0024_homepage_selection`.
+
 ## Retrait et archivage dans la rédaction
 
 Depuis **Publications**, ouvrir la fiche d’un article en ligne. L’Admin saisit un motif et choisit **Demander le retrait**. Le texte diffusé et la révision en préparation gardent leur état.
@@ -295,8 +301,8 @@ slug, le titre, le resume, la date de mise en ligne et, pour le detail, le texte
 Les acteurs, rapports, sources, notes internes, revisions et decisions restent
 prives. Les brouillons et articles simplement approuves ne sont pas exposes.
 Les reponses portent `Cache-Control: no-store` pour ne pas conserver une version
-retiree dans le cache HTTP du client. Cette etape fournit l'API publique ; aucune
-interface web de lecture n'est encore construite.
+retiree dans le cache HTTP du client. Le site Next.js utilise cette API pour
+afficher les articles et la une.
 
 ## Verification
 

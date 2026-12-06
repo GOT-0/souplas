@@ -18,6 +18,7 @@ const articleTitle = 'Lekòl yo relouvri'
 const articleEndpoint = '/api/v1/editorial/publications'
 let article
 const withdrawals = []
+let homepageSelection = { version: 1, publication_ids: [] }
 const readerPassword = ' TestPassword123! '
 let assigned = false
 let moderated = false
@@ -60,13 +61,25 @@ const mock = createServer(async (req, res) => {
   }
   if (url.pathname === '/api/v1/auth/me') {
     if (bearer === 'Bearer reader-access' || bearer === 'Bearer reader-access-2') return json(res, 200, { id: userId, email: 'reader@example.test', display_name: 'Lecteur', status: 'active', email_verified: true, permissions: ['profile.read_own'], mfa_enabled: false, mfa_required: false })
-    if (bearer === 'Bearer admin-access') return json(res, 200, { id: adminId, email: 'admin@example.test', display_name: 'Admin', status: 'active', email_verified: true, permissions: ['profile.read_own', 'users.read', 'users.activate', 'roles.assign', 'roles.revoke', 'analytics.read', 'comments.moderate', 'audit.read', 'publications.read', 'publications.request_withdrawal'], mfa_enabled: false, mfa_required: false })
+    if (bearer === 'Bearer admin-access') return json(res, 200, { id: adminId, email: 'admin@example.test', display_name: 'Admin', status: 'active', email_verified: true, permissions: ['profile.read_own', 'users.read', 'users.activate', 'roles.assign', 'roles.revoke', 'analytics.read', 'comments.moderate', 'audit.read', 'publications.read', 'publications.request_withdrawal', 'homepage.manage'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer editor-access') return json(res, 200, { id: editorId, email: 'editor@example.test', display_name: 'Éditeur', status: 'active', email_verified: true, permissions: ['profile.read_own', 'reporting.read_all', 'reporting.manage'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer expiring-access' || bearer === 'Bearer expiring-access-2') return json(res, 200, { id: userId, email: 'expiring@example.test', display_name: 'Reporter', status: 'active', email_verified: true, permissions: ['reporting.propose', 'reporting.read_own', 'reporting.write_own'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer publishing-access' && publicationMeExpired) return json(res, 401, { detail: 'Session expirée' })
     if (bearer === 'Bearer publishing-access' || bearer === 'Bearer publishing-access-2') return json(res, 200, { id: editorId, email: 'publishing@example.test', display_name: 'Éditeur', status: 'active', email_verified: true, permissions: ['publications.read', 'publications.write', 'publications.submit', 'publications.reopen'], mfa_enabled: false, mfa_required: false })
     if (bearer === 'Bearer super-access') return json(res, 200, { id: adminId, email: 'super@example.test', display_name: 'Super admin', status: 'active', email_verified: true, permissions: ['profile.read_own', 'users.read', 'roles.assign', 'roles.revoke', 'reporting.read_all', 'reporting.manage', 'super_admin.manage', 'publications.read', 'publications.request_withdrawal', 'publications.withdraw'], mfa_enabled: false, mfa_required: false })
     return json(res, 401, { detail: 'Identifiants ou session invalides.' })
+  }
+  if (url.pathname === '/api/v1/editorial/homepage-selection' && bearer === 'Bearer admin-access') {
+    if (req.method === 'PUT') {
+      if (body.expected_version !== homepageSelection.version) return json(res, 409, { detail: 'Version changed' })
+      homepageSelection = { version: homepageSelection.version + 1, publication_ids: body.publication_ids }
+    }
+    return json(res, 200, homepageSelection)
+  }
+  if (url.pathname === '/api/v1/publications/search') {
+    const items = article && url.searchParams.get('language') === 'fr' && article.title.toLowerCase().includes((url.searchParams.get('q') ?? '').toLowerCase())
+      ? [{ id: articleId, title: article.title, language: 'fr' }] : []
+    return json(res, 200, { items, total: items.length, limit: 100, offset: 0 })
   }
   if (['Bearer admin-access', 'Bearer super-access'].includes(bearer) && article) {
     if (url.pathname === '/api/v1/editorial/withdrawal-requests') {
@@ -362,6 +375,21 @@ try {
   assert(publicationReopened)
   assert(new URL(publishingPage.url()).pathname === publicationPath)
   Object.assign(article, { status: 'draft', published_version: 4, version: 6 })
+  const homepageErrors = []
+  page.on('pageerror', error => homepageErrors.push(error.message))
+  await page.goto(base + '/redaction/publications/une?q=' + encodeURIComponent(article.title))
+  await page.getByRole('button', { name: 'Ajouter' }).click()
+  await page.getByRole('button', { name: 'Revenir au mode automatique' }).waitFor()
+  assert.deepEqual(homepageSelection.publication_ids, [articleId])
+  await page.screenshot({ path: join(tmpdir(), 'souplas-une-desktop.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.screenshot({ path: join(tmpdir(), 'souplas-une-mobile.png'), fullPage: true })
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.getByRole('button', { name: 'Revenir au mode automatique' }).click()
+  await page.getByText('Mode automatique : les articles récents occupent la une.').waitFor()
+  assert.deepEqual(homepageSelection.publication_ids, [])
+  assert.deepEqual(homepageErrors, [])
   const articlePath = `/redaction/publications/${articleId}`
   await page.goto(base + articlePath)
   await page.getByText('En ligne · Révision en cours', { exact: true }).waitFor()
@@ -403,7 +431,7 @@ try {
   await page.getByRole('link', { name: 'Archives', exact: true }).click()
   await page.getByRole('heading', { name: 'Articles archivés' }).waitFor()
   await page.getByRole('link', { name: new RegExp(article.title) }).waitFor()
-  console.log('Workspace smoke passed: roles, moderation, draft creation, reopening, withdrawal request, refusal, acceptance, confirmation, mobile layout and archives.')
+  console.log('Workspace smoke passed: roles, moderation, draft creation, reopening, homepage selection, withdrawal request, refusal, acceptance, confirmation, mobile layout and archives.')
 } finally {
   await browser?.close()
   next?.kill()

@@ -78,6 +78,10 @@ export async function listPublications(language: Language, offset: number, filte
   return (await apiGet<PublicationSummary[]>(`/publications?${query}`)) ?? []
 }
 
+export async function homepagePublications(language: Language): Promise<PublicPublicationCard[]> {
+  return (await apiGet<PublicPublicationCard[]>(`/publications/homepage?language=${language}`)) ?? []
+}
+
 export async function searchPublications(
   language: Language,
   offset: number,

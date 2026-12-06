@@ -15,6 +15,7 @@ from souplas.domains.community.guest import GuestCommunityService
 from souplas.domains.community.likes import PublicationLikeService
 from souplas.domains.community.public import PublicCommunityService
 from souplas.domains.community.service import CommunityService
+from souplas.domains.editorial.homepage import HomepageSelectionService
 from souplas.domains.editorial.public import PublicPublicationService
 from souplas.domains.editorial.service import EditorialService
 from souplas.domains.media.service import MediaService, PublicMediaService
@@ -45,6 +46,15 @@ def get_editorial_service(auth: AuthDomain) -> EditorialService:
 
 
 EditorialDomain = Annotated[EditorialService, Depends(get_editorial_service)]
+
+
+def get_homepage_selection_service(auth: AuthDomain) -> HomepageSelectionService:
+    return HomepageSelectionService(auth)
+
+
+HomepageSelectionDomain = Annotated[
+    HomepageSelectionService, Depends(get_homepage_selection_service)
+]
 
 
 def get_public_publications_service(session: DatabaseSession) -> PublicPublicationService:

@@ -46,6 +46,7 @@ const articles = [
 const cover = readFileSync(join(root, 'tests', 'fixtures', 'editorial-sample.png'))
 let unavailable = false
 let empty = false
+let homepageChoice = null
 const response = (res, status, body, type = 'application/json') => {
   res.writeHead(status, { 'content-type': type })
   res.end(type === 'application/json' ? JSON.stringify(body) : body)
@@ -68,6 +69,12 @@ const mock = createServer((req, res) => {
   }
   if (url.pathname === '/api/v1/publications/geography/departments') {
     response(res, 200, [{ code: 'HT-OU', name: 'Ouest' }])
+    return
+  }
+  if (url.pathname === '/api/v1/publications/homepage') {
+    if (unavailable) { response(res, 503, { detail: 'Temporarily unavailable' }); return }
+    response(res, 200, url.searchParams.get('language') === 'fr' && !empty
+      ? (homepageChoice ?? articles.slice(0, 3)).map(article => ({ ...article, cover_media: null })) : [])
     return
   }
   if (url.pathname === '/api/v1/publications') {
@@ -231,6 +238,14 @@ try {
   assert.equal(await desktop.getByRole('heading', { name: 'Dernières actualités' }).count(), 1)
   assert.equal(await desktop.getByRole('heading', { name: 'Notre sélection' }).count(), 1)
   await desktop.screenshot({ path: join(artifactDir, 'home-desktop.png'), fullPage: true })
+  homepageChoice = [articles[10], articles[1]]
+  await desktop.goto(`${base}/fr`)
+  await desktop.getByRole('heading', { name: articles[10].title }).waitFor()
+  assert.equal(await desktop.locator('.hero-teaser').count(), 1)
+  await desktop.goto(`${base}/fr?page=2`)
+  await desktop.getByRole('heading', { name: articles[10].title }).waitFor()
+  homepageChoice = null
+  await desktop.goto(`${base}/fr`)
   await desktop.goto(`${base}/fr/articles`)
   await desktop.getByRole('heading', { name: 'Articles', exact: true }).waitFor()
   assert.equal(await desktop.locator('.publication-card').count(), 12)

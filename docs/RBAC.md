@@ -23,6 +23,8 @@ peut relire les contributions des autres et seul le Super Admin peut publier ou 
 un article en ligne. Un retour à la migration précédente conserve cette restriction.
 La migration `0023_editorial_withdrawals` ajoute `publications.request_withdrawal`
 à l’Admin et au Super Admin pour demander et suivre un retrait.
+La migration `0024_homepage_selection` ajoute `homepage.manage` à l’Admin et au
+Super Admin pour choisir et ordonner les titres de la une.
 Les valeurs de `priority` ne creent aucun droit ni heritage implicite.
 Les permissions sont exclusivement les associations explicites en base.
 

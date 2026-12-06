@@ -32,6 +32,7 @@ class PermissionCode(StrEnum):
     PUBLICATIONS_REOPEN = "publications.reopen"
     PUBLICATIONS_WITHDRAW = "publications.withdraw"
     PUBLICATIONS_REQUEST_WITHDRAWAL = "publications.request_withdrawal"
+    HOMEPAGE_MANAGE = "homepage.manage"
     MEDIA_UPLOAD = "media.upload"
     MEDIA_READ_OWN = "media.read_own"
     MEDIA_READ_ALL = "media.read_all"

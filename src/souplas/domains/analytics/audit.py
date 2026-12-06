@@ -21,7 +21,7 @@ from souplas.models import (
     ReportingEvent,
     UserRole,
 )
-from souplas.models.editorial import WithdrawalRequest
+from souplas.models.editorial import HomepageSelectionEvent, WithdrawalRequest
 from souplas.schemas.analytics import AuditResponse
 
 
@@ -152,6 +152,18 @@ class AuditService:
                     ).where(occurred.between(start, end))
                 )
             request = WithdrawalRequest
+            sources.append(
+                select(
+                    HomepageSelectionEvent.id.label("event_id"),
+                    literal("editorial").label("domain"),
+                    literal("homepage").label("entity_type"),
+                    literal(None, UUID()).label("entity_id"),
+                    HomepageSelectionEvent.actor_id.label("actor_id"),
+                    literal("homepage.selection.updated").label("action"),
+                    HomepageSelectionEvent.version.label("version"),
+                    HomepageSelectionEvent.occurred_at.label("occurred_at"),
+                ).where(HomepageSelectionEvent.occurred_at.between(start, end))
+            )
             for action, actor, occurred, revision in (
                 (
                     literal("withdrawal.requested"),

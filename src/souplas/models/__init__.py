@@ -21,6 +21,8 @@ from souplas.models.community import (
 from souplas.models.editorial import (
     Country,
     HaitiDepartment,
+    HomepageSelection,
+    HomepageSelectionEvent,
     LiveTranslation,
     Publication,
     PublicationEvent,
@@ -77,6 +79,8 @@ __all__ = [
     "AuthThrottle",
     "MFARecoveryCode",
     "LiveTranslation",
+    "HomepageSelection",
+    "HomepageSelectionEvent",
     "HaitiDepartment",
     "Permission",
     "Proposal",

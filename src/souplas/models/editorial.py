@@ -254,6 +254,12 @@ class PublicationEvent(Base):
             name="action",
         ),
         Index("ix_editorial_events_actor_id", "actor_id"),
+        Index(
+            "ix_editorial_events_first_release",
+            "publication_id",
+            "occurred_at",
+            postgresql_where=text("action = 'publication.published'"),
+        ),
     )
 
 
@@ -331,3 +337,33 @@ class LiveTranslation(Base):
         CheckConstraint("language IN ('fr', 'ht', 'en')", name="language"),
         CheckConstraint("version > 0", name="version_positive"),
     )
+
+
+class HomepageSelection(Base):
+    __tablename__ = "editorial_homepage_selection"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    version: Mapped[int] = mapped_column(default=1)
+    publication_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), default=list
+    )
+
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton"),
+        CheckConstraint("version > 0", name="version_positive"),
+        CheckConstraint("cardinality(publication_ids) <= 3", name="max_three"),
+    )
+
+
+class HomepageSelectionEvent(Base):
+    __tablename__ = "editorial_homepage_selection_events"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    version: Mapped[int] = mapped_column()
+    actor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    publication_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID(as_uuid=True)))
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()")
+    )
+
+    __table_args__ = (UniqueConstraint("version", name="uq_homepage_selection_event_version"),)

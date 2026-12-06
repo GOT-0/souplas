@@ -25,6 +25,8 @@ from souplas.domains.media.errors import MediaError
 from souplas.domains.media.service import MediaService
 from souplas.models.editorial import (
     Country,
+    HomepageSelection,
+    HomepageSelectionEvent,
     LiveTranslation,
     Publication,
     PublicationEvent,
@@ -941,6 +943,23 @@ class EditorialService:
         self, principal: Principal, publication: Publication, reason: str
     ) -> PublicationResponse:
         public_version = publication.published_version
+        selection = await self.session.scalar(
+            select(HomepageSelection).where(HomepageSelection.id == 1).with_for_update()
+        )
+        if selection is not None and publication.id in selection.publication_ids:
+            selection.publication_ids = [
+                identifier
+                for identifier in selection.publication_ids
+                if identifier != publication.id
+            ]
+            selection.version += 1
+            self.session.add(
+                HomepageSelectionEvent(
+                    version=selection.version,
+                    actor_id=principal.user_id,
+                    publication_ids=selection.publication_ids,
+                )
+            )
         await self.session.execute(
             delete(LiveMedia).where(LiveMedia.publication_id == publication.id)
         )

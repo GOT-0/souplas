@@ -46,9 +46,9 @@ export default async function HomePage({ params, searchParams }: Props) {
   const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= 10000 ? parsedPage : 1
   const adsPromise = getPlacements('homepage', lang)
   let liveSummaries: PublicationSummary[] = []
-  let homepageCards: PublicPublicationCard[] = []
+  let homepageCards: PublicPublicationCard[] | null = null
   let apiUnavailable = false
-  try { [liveSummaries, homepageCards] = await Promise.all([listPublications(lang, (page - 1) * 10), homepagePublications(lang)]) }
+  try { [liveSummaries, homepageCards] = await Promise.all([listPublications(lang, (page - 1) * 10), homepagePublications(lang).catch(error => { console.error('Homepage selection unavailable', error); return null })]) }
   catch { apiUnavailable = true }
   if (apiUnavailable) return <main className="page-shell empty-state" role="alert"><h1>{copy[lang].unavailable}</h1><p>{copy[lang].unavailableDescription}</p><Link className="text-link" href={`/${lang}`}>{copy[lang].retry} →</Link></main>
   const summaries = liveSummaries
@@ -56,7 +56,7 @@ export default async function HomePage({ params, searchParams }: Props) {
     const detail = await getPublication(lang, summary.slug).catch(() => null)
     return { ...summary, cover: detail?.media.find((item) => item.is_cover) ?? detail?.media[0] ?? null }
   }))
-  const heroStories: Story[] = homepageCards.map(item => ({ ...item, cover: item.cover_media }))
+  const heroStories: Story[] = homepageCards ? homepageCards.map(item => ({ ...item, cover: item.cover_media })) : stories.slice(0, 3)
   const [lead, ...teasers] = heroStories
   const heroIds = new Set(heroStories.map(item => item.id))
   const rest = stories.filter(item => !heroIds.has(item.id))

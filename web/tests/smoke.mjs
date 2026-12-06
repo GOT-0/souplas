@@ -45,6 +45,7 @@ const articles = [
 
 const cover = readFileSync(join(root, 'tests', 'fixtures', 'editorial-sample.png'))
 let unavailable = false
+let homepageUnavailable = false
 let empty = false
 let homepageChoice = null
 const response = (res, status, body, type = 'application/json') => {
@@ -72,7 +73,7 @@ const mock = createServer((req, res) => {
     return
   }
   if (url.pathname === '/api/v1/publications/homepage') {
-    if (unavailable) { response(res, 503, { detail: 'Temporarily unavailable' }); return }
+    if (unavailable || homepageUnavailable) { response(res, 503, { detail: 'Temporarily unavailable' }); return }
     response(res, 200, url.searchParams.get('language') === 'fr' && !empty
       ? (homepageChoice ?? articles.slice(0, 3)).map(article => ({ ...article, cover_media: null })) : [])
     return
@@ -238,6 +239,11 @@ try {
   assert.equal(await desktop.getByRole('heading', { name: 'Dernières actualités' }).count(), 1)
   assert.equal(await desktop.getByRole('heading', { name: 'Notre sélection' }).count(), 1)
   await desktop.screenshot({ path: join(artifactDir, 'home-desktop.png'), fullPage: true })
+  homepageUnavailable = true
+  await desktop.goto(`${base}/fr`)
+  await desktop.getByRole('heading', { name: articles[0].title }).waitFor()
+  assert.equal(await desktop.getByText('Les articles sont momentanément indisponibles').count(), 0)
+  homepageUnavailable = false
   homepageChoice = [articles[10], articles[1]]
   await desktop.goto(`${base}/fr`)
   await desktop.getByRole('heading', { name: articles[10].title }).waitFor()

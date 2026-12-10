@@ -41,6 +41,7 @@ export default async function PublicationPage({ params, searchParams }: { params
     {['approved', 'published', 'withdrawn'].includes(publication.status) && has(me, 'publications.reopen') && <section className="workspace-panel"><h2>Rouvrir pour correction</h2><p>{publication.published_version ? 'La version déjà publiée restera visible pendant la préparation des corrections.' : 'La publication reviendra en brouillon pour être corrigée.'}</p><form action={workspaceAction} className="stack-form"><input type="hidden" name="kind" value="publication-reopen" /><input type="hidden" name="id" value={id} /><input type="hidden" name="version" value={publication.version} /><label>Motif de la réouverture<textarea name="reason" rows={3} maxLength={2000} required /></label><button className="secondary-button">Rouvrir l’article</button></form></section>}
     {publication.published_version && publication.status !== 'published' && <p className="status-pill">En ligne · Révision en cours</p>}
     <ArticleWithdrawals publication={publication} me={me} />
+    {has(me, 'analytics.read') && <section className="workspace-panel"><h2>Audience</h2><Link href={`/redaction/administration/statistiques?kind=publications&identifier=${id}`}>Consulter les statistiques de cet article →</Link></section>}
     <PublicationHistory id={id} query={await searchParams} />
   </main>
 }

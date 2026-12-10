@@ -1,7 +1,7 @@
 from sqlalchemy import Index
 
 from souplas.models.advertising import Advertisement, AdvertisementEvent
-from souplas.models.analytics import AnalyticsDailyCount, AnalyticsReceipt
+from souplas.models.analytics import AnalyticsCoverage, AnalyticsDailyCount, AnalyticsReceipt
 from souplas.models.auth import (
     AuthActionToken,
     AuthEvent,
@@ -54,6 +54,7 @@ __all__ = [
     "AdvertisementEvent",
     "AnalyticsDailyCount",
     "AnalyticsReceipt",
+    "AnalyticsCoverage",
     "NewsletterArticle",
     "NewsletterCampaign",
     "NewsletterCampaignEvent",

@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { PageViewTracker } from './analytics-tracker'
+import { publicApiOrigin } from '@/lib/advertising'
 
 import { copy, formatDate, type Language } from '@/lib/locale'
 import { listPublications } from '@/lib/publications'
@@ -23,6 +25,7 @@ export async function ThemeListing({ language, theme, section, page }: { languag
   const labels = text[language]
 
   return <main className="theme-page">
+    {!unavailable && <PageViewTracker pageType={section ? 'theme_section' : 'theme'} pageKey={section ? `${theme}/${section}` : theme} language={language} apiOrigin={publicApiOrigin()} />}
     <div className="theme-page__eyebrow"><Link href={`/${language}`}>{copy[language].home}</Link><span aria-hidden="true">/</span>{section ? <><Link href={themeHref(language, theme)}>{taxonomyLabel(language, theme)}</Link><span aria-hidden="true">/</span></> : null}<span>{title}</span></div>
     <header className="theme-page__header"><span className="theme-page__kicker">SouPlas · {taxonomyLabel(language, theme)}</span><h1>{title}</h1><p>{labels.intro}</p></header>
     <nav className={themeSections[theme].length === 6 ? 'theme-sections theme-sections--six' : 'theme-sections'} aria-label={labels.sections}>

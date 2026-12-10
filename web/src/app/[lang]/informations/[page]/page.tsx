@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { PageViewTracker } from '@/components/analytics-tracker'
+import { publicApiOrigin } from '@/lib/advertising'
 
 import { isLanguage, type Language } from '@/lib/locale'
 import { institutionalIntros, institutionalLabels, institutionalSections, institutionalSlugs, isInstitutionalSlug, type InstitutionalSlug } from '@/lib/institutional'
@@ -41,6 +43,7 @@ export default async function InstitutionalPage({ params }: Params) {
 
   return (
     <main className="institutional-page">
+      <PageViewTracker pageType="institutional" pageKey={page} language={lang} apiOrigin={publicApiOrigin()} />
       <div className="institutional-page__heading">
         <p className="institutional-page__eyebrow">SouPlas <span aria-hidden="true">/</span> {lang === 'fr' ? 'Informations' : lang === 'ht' ? 'Enfòmasyon' : 'Information'}</p>
         <h1>{institutionalLabels[lang][page]}</h1>

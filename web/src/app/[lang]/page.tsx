@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 
 import { NewsletterSignup } from '@/components/newsletter-signup'
 import { AdvertisementPlacement } from '@/components/advertisement'
+import { PageViewTracker } from '@/components/analytics-tracker'
 import { getPlacements, publicApiOrigin } from '@/lib/advertising'
 import { copy, formatDate, isLanguage, type Language } from '@/lib/locale'
 import { getPublication, homepagePublications, listPublications, type PublicationSummary, type PublicMedia, type PublicPublicationCard } from '@/lib/publications'
@@ -71,7 +72,7 @@ export default async function HomePage({ params, searchParams }: Props) {
   const text = labels[lang]
   const advertisements = await adsPromise
 
-  return <main className="magazine-home">
+  return <main className="magazine-home"><PageViewTracker pageType="home" pageKey="home" language={lang} apiOrigin={publicApiOrigin()} />
     {lead ? <>
       <section className="magazine-hero" aria-label={text.hero}>
         <div className="magazine-hero__visual"><StoryImage story={lead} priority /><div className="magazine-hero__shade" /></div>

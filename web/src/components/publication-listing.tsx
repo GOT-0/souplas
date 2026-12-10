@@ -1,5 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
+import { PageViewTracker } from './analytics-tracker'
+import { publicApiOrigin } from '@/lib/advertising'
 
 import { copy, formatDate, type Language } from '@/lib/locale'
 import { getCountries, getDepartments, searchPublications, type PublicMedia } from '@/lib/publications'
@@ -128,6 +130,7 @@ export async function PublicationListing({
 
   return (
     <main className="publication-listing">
+      <PageViewTracker pageType={path?.includes('/rubriques/') ? 'rubric' : path?.includes('/actualites/') ? 'scope' : 'articles'} pageKey={path?.includes('/rubriques/') ? rubric ?? 'articles' : path?.includes('/actualites/') ? geographicScope ?? 'articles' : 'articles'} language={language} apiOrigin={publicApiOrigin()} />
       <header className="publication-listing__header">
         <p className="publication-listing__eyebrow">SouPlas</p>
         <h1>{title}</h1>

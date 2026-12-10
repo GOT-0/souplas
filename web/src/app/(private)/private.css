@@ -132,6 +132,16 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .statistics-table th,.statistics-table td { border-bottom:1px solid var(--private-rule); padding:13px 12px; }
 .statistics-table th { color:var(--private-muted); font-size:12px; text-transform:uppercase; letter-spacing:.07em; }
 .statistics-table td:first-child,.statistics-table th:first-child { padding-left:0; }
+.audience-chart { overflow-x:auto; margin:20px 0 28px; border:1px solid var(--private-rule); padding:16px; }
+.audience-chart__bars { display:flex; align-items:end; gap:3px; min-width:600px; height:150px; }
+.audience-chart__day { flex:1; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:end; gap:5px; min-width:5px; }
+.audience-chart__bar { display:block; width:100%; background:var(--private-accent); min-height:2px; }
+.audience-chart__day small { font-size:9px; color:var(--private-muted); white-space:nowrap; }
+.audience-grids { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:30px; }
+.audience-breakdown,.audience-top { list-style:none; padding:0; margin:0 0 20px; }
+.audience-breakdown li,.audience-top li { display:flex; justify-content:space-between; gap:15px; border-bottom:1px solid var(--private-rule); padding:10px 0; }
+.audience-top a { color:var(--private-accent); }
+@media(max-width:700px){.audience-grids{grid-template-columns:1fr}}
 .subscription-filters input { box-sizing:border-box; width:100%; min-width:0; border:1px solid #b9bcb9; background:#fff; padding:11px 13px; font:16px Arial,sans-serif; max-width:225px; }
 .newsletter-picker { display:grid; gap:20px; }
 .newsletter-picker > label { display:grid; gap:8px; font-size:13px; font-weight:700; }

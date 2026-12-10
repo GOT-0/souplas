@@ -78,6 +78,39 @@ Les editeurs et administrateurs disposant de `analytics.read` peuvent consulter 
 - GET `/api/v1/analytics/publications` : vues par article, version, langue et jour.
 - GET `/api/v1/analytics/advertisements` : impressions et clics par version et jour.
 
+### Audience des pages publiques (migration `0025_public_page_audience`)
+
+La mesure couvre maintenant l'accueil, les listes d'articles, rubriques, périmètres,
+thèmes et sections, les commentaires et les pages institutionnelles. Une page
+validée demande `POST /api/v1/analytics/pages/receipt` avec `page_type`,
+`page_key` et `language`, puis envoie `page.view` à `/analytics/events`. Les
+catégories et clés possibles sont limitées côté serveur. Les URL, recherches,
+identités et empreintes du navigateur ne sont pas conservées. Le composant du
+site n'émet la mesure que lorsque la page publique est affichée dans un onglet
+visible. Son reçu haché et verrouillé rend un même envoi idempotent ; une nouvelle
+navigation peut compter comme nouvelle vue. Les préchargements et pages privées
+ne comportent pas ce composant.
+
+Les nouvelles routes privées, sous `analytics.read`, sont :
+
+| Route | Résultat |
+|---|---|
+| `GET /api/v1/analytics/audience/site` | Total des `article.view` et `page.view`, courbe quotidienne avec jours à zéro, langues, types de pages, dix articles les plus lus, période précédente si couverte |
+| `GET /api/v1/analytics/audience/publications/{id}` | Vues de l'article, par jour, langue et version, même après archivage ; J'aime actifs et commentaires approuvés actuels à part |
+| `GET /api/v1/analytics/audience/search?q=...` | Recherche interne d'articles par titre, archives comprises |
+
+Les dates `start` et `end`, et la langue sont des filtres facultatifs ; par défaut,
+la période est de 30 jours et reste limitée à 90 jours, en jours de
+`America/Port-au-Prince`. Les totaux et classements sont calculés sur toute la
+période avant toute pagination des anciennes tables détaillées. Les impressions
+publicitaires sont exclues du total du site. `analytics_coverage` date le début
+de la mesure des pages hors article au moment de la migration. Le jour de cette
+migration est traité comme partiellement couvert ; aucune comparaison n'est
+présentée si la période précédente inclut ce jour. Les vues d'articles
+antérieures restent disponibles. Les compteurs mesurent des affichages, pas des
+personnes uniques. Les J'aime et commentaires sont des stocks actuels, sans
+filtre de période ; le filtre de langue ne s'applique qu'aux commentaires.
+
 Les deux listes acceptent `start`, `end` (dates incluses), `language`, `identifier`,
 `limit` et `offset`. La periode par defaut couvre 30 jours, avec un maximum de
 90 jours. Les jours suivent le fuseau PostgreSQL `America/Port-au-Prince`,
@@ -137,3 +170,13 @@ Les tests de PostgreSQL migrent des schemas isoles, puis annulent leurs donnees.
 Le schema public reste disponible sur le port 5433. La documentation HTTP
 interactive est accessible sur `http://127.0.0.1:8000/docs` apres lancement
 de FastAPI avec `uv run uvicorn souplas.main:app --host 127.0.0.1 --port 8000`.
+
+Validation locale du lot audience (10 decembre 2026) : migration `0025` appliquee,
+`ruff`, `mypy`, tests PostgreSQL cibles, typecheck et build web reussis. Les
+scenarios Playwright `test:smoke`, `test:workspace`, `test:editorial-history`,
+`test:operations` et `test:newsletter` ont reussi. La suite Python complete
+a presente une seule expiration de connexion SMTP locale en fin d'execution ;
+le test SMTP a reussi lors de sa relance isolee. `test:reader` echoue sur une
+attente de couleur du pied de page anterieure au lot audience : le CSS de la
+refonte l'affiche en noir alors que le test attend le rouge. Les parcours web
+simules ne remplacent pas une verification des nouvelles vues avec l'API reelle.

@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { PageViewTracker } from '@/components/analytics-tracker'
+import { publicApiOrigin } from '@/lib/advertising'
 
 import { copy, formatDate, isLanguage, type Language } from '@/lib/locale'
 import { listPublications } from '@/lib/publications'
@@ -26,6 +28,7 @@ export default async function CommentsPage({ params, searchParams }: { params: P
   const articles = await listPublications(lang, (page - 1) * 10)
   const text = labels[lang]
   return <main className="discussion-page">
+    <PageViewTracker pageType="comments" pageKey="comments" language={lang} apiOrigin={publicApiOrigin()} />
     <div className="discussion-intro"><Link href={`/${lang}`} className="back-link">← {copy[lang].back}</Link><h1>{text.title}</h1><p>{text.intro}</p></div>
     <div className="discussion-layout"><section aria-labelledby="discussion-heading"><h2 id="discussion-heading">{text.choose}</h2>
       {articles.length ? <ol className="discussion-list">{articles.slice(0, 10).map(article => <li key={article.id}><Link href={`/${lang}/articles/${encodeURIComponent(article.slug)}#comments-heading`}><span><time dateTime={article.published_at}>{formatDate(article.published_at, lang)}</time><strong>{article.title}</strong><span>{article.excerpt}</span></span><span className="discussion-list__action">{text.open} ↗</span></Link></li>)}</ol> : <p className="discussion-empty">{text.empty}</p>}

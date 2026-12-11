@@ -44,7 +44,7 @@ const cookieName = 'souplas_session'
 const guestCookieName = 'souplas_guest'
 
 export class ApiError extends Error {
-  constructor(public status: number, public detail?: string) { super(`API ${status}`) }
+  constructor(public status: number, public detail?: string, public fields?: string[]) { super(`API ${status}`) }
 }
 
 function key(): Buffer {
@@ -123,7 +123,12 @@ export async function api<T>(path: string, init: RequestInit = {}, accessToken?:
   const response = await fetch(`${apiOrigin}/api/v1${path}`, { ...init, headers: requestHeaders, cache: 'no-store' })
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { detail?: unknown } | null
-    throw new ApiError(response.status, typeof payload?.detail === 'string' ? payload.detail : undefined)
+    const fields = Array.isArray(payload?.detail) ? payload.detail.flatMap(issue => {
+      if (!issue || typeof issue !== 'object' || !('loc' in issue) || !Array.isArray(issue.loc)) return []
+      const field = issue.loc.findLast((part: unknown) => typeof part === 'string' && part !== 'body')
+      return typeof field === 'string' ? [field] : []
+    }) : undefined
+    throw new ApiError(response.status, typeof payload?.detail === 'string' ? payload.detail : undefined, fields)
   }
   return response.status === 204 ? undefined as T : await response.json() as T
 }

@@ -5,6 +5,9 @@ from fastapi import APIRouter, Path, Query
 
 from souplas.api.dependencies import CurrentPrincipal, EditorialDomain, HomepageSelectionDomain
 from souplas.schemas.editorial import (
+    AssignedTranslationResponse,
+    DirectPublish,
+    EditorialNotification,
     EditorialRubric,
     EventResponse,
     GeographicScope,
@@ -20,8 +23,10 @@ from souplas.schemas.editorial import (
     PublicationSummary,
     RevisionResponse,
     TaxonomyUpdate,
+    TranslationAssignment,
     TranslationCreate,
     TranslationResponse,
+    TranslationReview,
     TranslationUpdate,
     VersionInput,
     WithdrawalCreate,
@@ -35,6 +40,14 @@ router = APIRouter()
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0)]
 RevisionVersion = Annotated[int, Path(ge=1)]
+
+
+@router.get("/notifications", response_model=list[EditorialNotification])
+async def notifications(
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> list[EditorialNotification]:
+    return await service.notifications(principal)
 
 
 @router.get("/homepage-selection", response_model=HomepageSelectionResponse)
@@ -105,6 +118,8 @@ async def publications(
     ),
     country_code: str | None = Query(default=None, pattern=r"^[A-Z]{2}$"),
     geography_needs_review: bool | None = None,
+    mine: bool = False,
+    live: bool | None = None,
     limit: Limit = 20,
     offset: Offset = 0,
 ) -> list[PublicationSummary]:
@@ -120,6 +135,8 @@ async def publications(
         department_code,
         country_code,
         geography_needs_review,
+        mine,
+        live,
     )
 
 
@@ -163,6 +180,129 @@ async def add_translation(
     principal: CurrentPrincipal,
 ) -> PublicationResponse:
     return await service.add_translation(principal, publication_id, body)
+
+
+@router.get("/assigned-translations", response_model=list[AssignedTranslationResponse])
+async def assigned_translations(
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> list[AssignedTranslationResponse]:
+    return await service.assigned_translations(principal)
+
+
+@router.get(
+    "/assigned-translations/{publication_id}/{language}",
+    response_model=AssignedTranslationResponse,
+)
+async def assigned_translation(
+    publication_id: uuid.UUID,
+    language: Language,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> AssignedTranslationResponse:
+    return await service.assigned_translation(principal, publication_id, language)
+
+
+@router.put(
+    "/assigned-translations/{publication_id}/{language}",
+    response_model=AssignedTranslationResponse,
+)
+async def update_assigned_translation(
+    publication_id: uuid.UUID,
+    language: Language,
+    body: TranslationUpdate,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> AssignedTranslationResponse:
+    return await service.update_assigned_translation(principal, publication_id, language, body)
+
+
+@router.post(
+    "/assigned-translations/{publication_id}/{language}/submit",
+    response_model=AssignedTranslationResponse,
+)
+async def submit_assigned_translation(
+    publication_id: uuid.UUID,
+    language: Language,
+    body: VersionInput,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> AssignedTranslationResponse:
+    return await service.submit_translation(
+        principal, publication_id, language, body.expected_version
+    )
+
+
+@router.post(
+    "/publications/{publication_id}/translations/{language}/assign",
+    response_model=PublicationResponse,
+)
+async def assign_translation(
+    publication_id: uuid.UUID,
+    language: Language,
+    body: TranslationAssignment,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationResponse:
+    return await service.assign_translation(principal, publication_id, language, body)
+
+
+@router.post(
+    "/publications/{publication_id}/translations/{language}/review",
+    response_model=PublicationResponse,
+)
+async def review_translation(
+    publication_id: uuid.UUID,
+    language: Language,
+    body: TranslationReview,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationResponse:
+    return await service.review_translation(principal, publication_id, language, body)
+
+
+@router.post(
+    "/publications/{publication_id}/translations/{language}/publish",
+    response_model=PublicationResponse,
+)
+async def publish_translation(
+    publication_id: uuid.UUID,
+    language: Language,
+    body: VersionInput,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationResponse:
+    return await service.publish_translation(
+        principal, publication_id, language, body.expected_version
+    )
+
+
+@router.post(
+    "/publications/{publication_id}/translations/{language}/withdraw",
+    response_model=PublicationResponse,
+)
+async def withdraw_translation(
+    publication_id: uuid.UUID,
+    language: Language,
+    body: PublicationAction,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationResponse:
+    return await service.withdraw_translation(principal, publication_id, language, body)
+
+
+@router.post(
+    "/publications/{publication_id}/translations/{language}/reopen",
+    response_model=PublicationResponse,
+)
+async def reopen_translation(
+    publication_id: uuid.UUID,
+    language: Language,
+    body: PublicationAction,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationResponse:
+    return await service.reopen_translation(principal, publication_id, language, body)
 
 
 @router.get(
@@ -260,6 +400,16 @@ async def publish(
     principal: CurrentPrincipal,
 ) -> PublicationResponse:
     return await service.publish(principal, publication_id, body.expected_version)
+
+
+@router.post("/publications/{publication_id}/direct-publish", response_model=PublicationResponse)
+async def direct_publish(
+    publication_id: uuid.UUID,
+    body: DirectPublish,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationResponse:
+    return await service.direct_publish(principal, publication_id, body)
 
 
 @router.post("/publications/{publication_id}/reopen", response_model=PublicationResponse)

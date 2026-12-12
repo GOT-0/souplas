@@ -695,7 +695,7 @@ async def test_operations_downgrade_preserves_data(auth_db, reporting_actors):
         config.attributes["version_table_schema"] = connection.scalar(select(func.current_schema()))
         command.downgrade(config, "0009_newsletter")
 
-    with pytest.raises(RuntimeError, match="must be retained"):
+    with pytest.raises(RuntimeError, match="must not be discarded"):
         async with auth_db.connection.begin_nested():
             await auth_db.connection.run_sync(downgrade)
     assert await auth_db.connection.scalar(select(Advertisement.id)) == row.id

@@ -310,7 +310,7 @@ async def test_bootstrap_admin_allows_password_login_and_refuses_second_admin(
         assert not pair.mfa_required
         principal = await service.authenticate(pair.access_token)
         assert "roles.assign" in (await service.me(principal)).permissions
-        assert len(await service.roles(principal)) == 5
+        assert len(await service.roles(principal)) == 6
         refreshed = await service.refresh(pair.refresh_token)
         await service.authenticate(refreshed.access_token)
     assert (
@@ -351,7 +351,7 @@ async def test_existing_mfa_enrollment_does_not_block_password_login(
     email, principal, codes = await enroll_admin(auth_db)
     assert len(codes) == 8
     async with auth_db.service() as service:
-        assert len(await service.roles(principal)) == 5
+        assert len(await service.roles(principal)) == 6
         assert {permission.code for permission in await service.permissions(principal)} == set(
             PermissionCode
         )
@@ -365,7 +365,7 @@ async def test_existing_mfa_enrollment_does_not_block_password_login(
     async with auth_db.service() as service:
         pair = await service.login(email, PASSWORD)
         principal = await service.authenticate(pair.access_token)
-        assert len(await service.roles(principal)) == 5
+        assert len(await service.roles(principal)) == 6
     hashes = set(await auth_db.connection.scalars(select(MFARecoveryCode.token_hash)))
     assert hashes == {token_hash(c) for c in codes}
 

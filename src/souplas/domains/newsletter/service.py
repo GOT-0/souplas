@@ -129,7 +129,6 @@ class NewsletterService:
                     LiveTranslation.publication_id.in_(identifiers),
                     LiveTranslation.language == language,
                     Publication.published_at.is_not(None),
-                    LiveTranslation.version == Publication.published_version,
                 )
             )
         )

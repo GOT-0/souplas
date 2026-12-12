@@ -410,7 +410,7 @@ async def test_reopen_keeps_last_release_until_new_approval_and_publish(
             "fr",
             TranslationUpdate(
                 expected_version=5,
-                slug="nouveau",
+                slug="acces-eau",
                 title="Nouveau",
                 excerpt="Resume",
                 body="Contenu corrige",
@@ -433,9 +433,9 @@ async def test_reopen_keeps_last_release_until_new_approval_and_publish(
         assert article.published_version == 8
     async with auth_db.factory() as session:
         public = PublicPublicationService(session)
-        assert (await public.get("fr", "nouveau")).body == "Contenu corrige"
+        assert (await public.get("fr", "acces-eau")).body == "Contenu corrige"
         with pytest.raises(EditorialNotFound):
-            await public.get("fr", "acces-eau")
+            await public.get("fr", "nouveau")
 
 
 async def test_withdraw_hides_release_and_reopen_requires_new_approval(
@@ -576,7 +576,7 @@ async def test_release_changes_roll_back_with_history_failure(
         assert len(rows) == (0 if operation == "publish" else 1)
 
 
-async def test_live_slug_collision_rolls_back_publication(
+async def test_published_slug_stays_reserved_during_correction(
     auth_db: AuthDatabase, reporting_actors: ReportingActors
 ) -> None:
     actors = reporting_actors
@@ -588,20 +588,8 @@ async def test_live_slug_collision_rolls_back_publication(
             first.id,
             PublicationAction(expected_version=4, reason="Changer le slug"),
         )
-        await service.update_translation(
-            actors.editor.principal,
-            first.id,
-            "fr",
-            TranslationUpdate(
-                expected_version=5, slug="nouveau", title="Titre", excerpt="Resume", body="Corrige"
-            ),
-        )
-    second = await approved(auth_db, actors)
-    async with auth_db.service() as auth:
-        service = EditorialService(auth)
-        with pytest.raises(EditorialSlugConflict):
-            await service.publish(actors.super_admin.principal, second.id, 3)
-        assert (await service.get(actors.admin.principal, second.id)).status == "approved"
+    with pytest.raises(EditorialSlugConflict):
+        await publication(auth_db, actors)
     async with auth_db.factory() as session:
         assert (await PublicPublicationService(session).get("fr", "acces-eau")).id == first.id
 

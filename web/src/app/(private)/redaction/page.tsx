@@ -7,6 +7,8 @@ const cards = [
   { permission: 'reporting.propose', href: '/redaction/propositions', label: 'Propositions', description: 'Soumettre des idées de sujets et suivre leur décision.', index: '01' },
   { permission: 'reporting.read_own', href: '/redaction/rapports', label: 'Rapports', description: 'Rédiger des enquêtes à partir des sujets acceptés.', index: '02' },
   { permission: 'publications.read', href: '/redaction/publications', label: 'Publications', description: 'Préparer les versions linguistiques, relire et publier.', index: '03' },
+  { permission: 'translations.read_assigned', href: '/redaction/traductions', label: 'Traductions attribuées', description: 'Traduire depuis une version source approuvée et soumettre la langue.', index: '03B' },
+  { permission: 'translations.read_assigned', href: '/redaction/notifications', label: 'Notifications internes', description: 'Suivre les attributions, validations et décisions éditoriales.', index: '03C' },
   { permission: 'media.read_own', href: '/redaction/medias', label: 'Médias', description: 'Ajouter les images et préparer leurs crédits.', index: '04' },
   { permission: 'newsletter.read', href: '/redaction/newsletter', label: 'Newsletter', description: 'Préparer et suivre les campagnes par langue.', index: '05' },
   { permission: 'advertising.read', href: '/redaction/publicite', label: 'Publicité', description: 'Préparer les annonces et leur calendrier de diffusion.', index: '06' },

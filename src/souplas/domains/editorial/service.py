@@ -20,7 +20,7 @@ from souplas.domains.editorial.errors import (
     EditorialVersionConflict,
 )
 from souplas.domains.identity.rbac import PermissionCode as P
-from souplas.domains.identity.rbac import PermissionDenied, has_permission
+from souplas.domains.identity.rbac import PermissionDenied, get_permissions, has_permission
 from souplas.domains.media.errors import MediaError
 from souplas.domains.media.service import MediaService
 from souplas.models.editorial import (
@@ -32,12 +32,16 @@ from souplas.models.editorial import (
     PublicationEvent,
     PublicationRevision,
     PublicationTranslation,
+    TranslationWorkflow,
     WithdrawalRequest,
 )
 from souplas.models.identity import User
 from souplas.models.media import LiveMedia, MediaAsset, PublicationMedia
 from souplas.models.reporting import Proposal, Report, ReportRevision, ReportStatus
 from souplas.schemas.editorial import (
+    AssignedTranslationResponse,
+    DirectPublish,
+    EditorialNotification,
     EventResponse,
     Language,
     PublicationAction,
@@ -49,9 +53,12 @@ from souplas.schemas.editorial import (
     PublicationSummary,
     RevisionResponse,
     TaxonomyUpdate,
+    TranslationAssignment,
     TranslationCreate,
     TranslationResponse,
+    TranslationReview,
     TranslationUpdate,
+    TranslationWorkflowResponse,
     WithdrawalCreate,
     WithdrawalDecision,
     WithdrawalListItem,
@@ -66,14 +73,21 @@ class EditorialService:
         self.session = auth.session
 
     @asynccontextmanager
-    async def _transaction(self, principal: Principal, permission: str) -> AsyncIterator[None]:
+    async def _transaction(
+        self, principal: Principal, permission: str | None
+    ) -> AsyncIterator[None]:
         try:
-            async with self.session.begin():
+            async with (
+                self.session.begin_nested()
+                if self.session.in_transaction()
+                else self.session.begin()
+            ):
                 # Serialize with RBAC revocations, account suspension and session revocation.
                 await self.session.scalar(
                     select(User.id).where(User.id == principal.user_id).with_for_update()
                 )
-                await self.auth.authorize(principal, permission)
+                if permission is not None:
+                    await self.auth.authorize(principal, permission)
                 if permission in (P.PUBLICATIONS_PUBLISH, P.PUBLICATIONS_WITHDRAW):
                     if not await self.session.scalar(
                         select(func.souplas_is_super_admin(principal.user_id))
@@ -92,12 +106,28 @@ class EditorialService:
                 raise MediaError() from exc
             raise
 
-    async def _publication(self, publication_id: uuid.UUID) -> Publication:
+    async def _publication(
+        self,
+        publication_id: uuid.UUID,
+        *,
+        principal: Principal,
+        assigned_language: str | None = None,
+    ) -> Publication:
         publication = await self.session.scalar(
             select(Publication).where(Publication.id == publication_id).with_for_update()
         )
         if publication is None:
             raise EditorialNotFound()
+        if (
+            publication.created_by != principal.user_id
+            and not await has_permission(self.session, principal.user_id, P.PUBLICATIONS_REVIEW)
+            and not await has_permission(self.session, principal.user_id, P.SUPER_ADMIN_MANAGE)
+        ):
+            if assigned_language is None:
+                raise PermissionDenied(P.PUBLICATIONS_READ)
+            workflow = await self._workflow(publication_id, assigned_language)
+            if workflow.assigned_to != principal.user_id:
+                raise PermissionDenied(P.TRANSLATIONS_READ_ASSIGNED)
         return publication
 
     @staticmethod
@@ -120,6 +150,25 @@ class EditorialService:
             .order_by(PublicationTranslation.language)
         )
         return [TranslationResponse.model_validate(row) for row in rows]
+
+    async def _workflow(self, publication_id: uuid.UUID, language: str) -> TranslationWorkflow:
+        workflow = await self.session.scalar(
+            select(TranslationWorkflow).where(
+                TranslationWorkflow.publication_id == publication_id,
+                TranslationWorkflow.language == language,
+            )
+        )
+        if workflow is None:
+            raise EditorialNotFound()
+        return workflow
+
+    async def _workflows(self, publication_id: uuid.UUID) -> list[TranslationWorkflowResponse]:
+        rows = await self.session.scalars(
+            select(TranslationWorkflow)
+            .where(TranslationWorkflow.publication_id == publication_id)
+            .order_by(TranslationWorkflow.language)
+        )
+        return [TranslationWorkflowResponse.model_validate(row) for row in rows]
 
     async def _response(self, publication: Publication) -> PublicationResponse:
         translations = await self._translations(publication.id)
@@ -148,6 +197,7 @@ class EditorialService:
             updated_at=publication.updated_at,
             languages=[translation.language for translation in translations],
             translations=translations,
+            translation_workflows=await self._workflows(publication.id),
             submitted_by=publication.submitted_by,
             approved_by=publication.approved_by,
             published_version=publication.published_version,
@@ -188,7 +238,7 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, data: MediaAttach
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WRITE):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             self._mutable(publication, data.expected_version)
             if data.language not in [
                 translation.language for translation in await self._translations(publication_id)
@@ -219,7 +269,7 @@ class EditorialService:
         data: MediaPlacement,
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WRITE):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             self._mutable(publication, data.expected_version)
             placement = await self.session.scalar(
                 select(PublicationMedia).where(
@@ -248,7 +298,7 @@ class EditorialService:
         data: PublicationAction,
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WRITE):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             self._mutable(publication, data.expected_version)
             placement = await self.session.scalar(
                 select(PublicationMedia).where(
@@ -410,6 +460,9 @@ class EditorialService:
                 created_by=principal.user_id,
                 updated_by=principal.user_id,
             )
+            self.session.add(
+                TranslationWorkflow(publication_id=publication.id, language=data.language)
+            )
             if data.cover_media is not None:
                 await self._active_media(principal, data.cover_media.media_id)
                 self.session.add(
@@ -431,7 +484,7 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, data: TaxonomyUpdate
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WRITE):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             self._mutable(publication, data.expected_version)
             publication.geographic_scope = data.geographic_scope
             publication.category = data.category
@@ -453,7 +506,9 @@ class EditorialService:
 
     async def get(self, principal: Principal, publication_id: uuid.UUID) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_READ):
-            return await self._response(await self._publication(publication_id))
+            return await self._response(
+                await self._publication(publication_id, principal=principal)
+            )
 
     async def list_publications(
         self,
@@ -468,11 +523,24 @@ class EditorialService:
         department_code: str | None = None,
         country_code: str | None = None,
         geography_needs_review: bool | None = None,
+        mine: bool = False,
+        live: bool | None = None,
     ) -> list[PublicationSummary]:
         async with self._transaction(principal, P.PUBLICATIONS_READ):
             query = select(Publication)
+            if mine:
+                query = query.where(Publication.created_by == principal.user_id)
+            if not await has_permission(self.session, principal.user_id, P.PUBLICATIONS_REVIEW):
+                if not await has_permission(self.session, principal.user_id, P.SUPER_ADMIN_MANAGE):
+                    query = query.where(Publication.created_by == principal.user_id)
             if status is not None:
                 query = query.where(Publication.status == status)
+            if live is not None:
+                query = query.where(
+                    Publication.published_version.is_not(None)
+                    if live
+                    else Publication.published_version.is_(None)
+                )
             if geographic_scope is not None:
                 query = query.where(Publication.geographic_scope == geographic_scope)
             if category is not None:
@@ -553,7 +621,7 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, language: Language
     ) -> TranslationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_READ):
-            await self._publication(publication_id)
+            await self._publication(publication_id, principal=principal)
             translation = await self.session.scalar(
                 select(PublicationTranslation).where(
                     PublicationTranslation.publication_id == publication_id,
@@ -568,8 +636,13 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, data: TranslationCreate
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WRITE):
-            publication = await self._publication(publication_id)
-            self._mutable(publication, data.expected_version)
+            publication = await self._publication(publication_id, principal=principal)
+            if publication.version != data.expected_version:
+                raise EditorialVersionConflict()
+            if publication.status == "withdrawn":
+                raise EditorialError()
+            if data.language == publication.original_language:
+                raise EditorialError()
             if (
                 await self.session.scalar(
                     select(PublicationTranslation.id).where(
@@ -590,8 +663,10 @@ class EditorialService:
                 created_by=principal.user_id,
                 updated_by=principal.user_id,
             )
+            self.session.add(
+                TranslationWorkflow(publication_id=publication.id, language=data.language)
+            )
             publication.version += 1
-            self._edited(publication)
             return await self._record(
                 principal,
                 publication,
@@ -608,8 +683,16 @@ class EditorialService:
         data: TranslationUpdate,
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WRITE):
-            publication = await self._publication(publication_id)
-            self._mutable(publication, data.expected_version)
+            publication = await self._publication(publication_id, principal=principal)
+            workflow = await self._workflow(publication_id, language)
+            if language == publication.original_language:
+                await self.auth.authorize(principal, P.PUBLICATIONS_WRITE)
+                self._mutable(publication, data.expected_version)
+            else:
+                if publication.version != data.expected_version:
+                    raise EditorialVersionConflict()
+                if workflow.status not in ("draft", "changes_requested", "published", "withdrawn"):
+                    raise EditorialError()
             translation = await self.session.scalar(
                 select(PublicationTranslation).where(
                     PublicationTranslation.publication_id == publication.id,
@@ -618,6 +701,8 @@ class EditorialService:
             )
             if translation is None:
                 raise EditorialNotFound()
+            if workflow.first_published_at is not None and data.slug != translation.slug:
+                raise EditorialError()
             translation.slug, translation.title, translation.excerpt, translation.body = (
                 data.slug,
                 data.title,
@@ -625,17 +710,442 @@ class EditorialService:
                 data.body,
             )
             translation.updated_by = principal.user_id
+            workflow.status = "draft"
+            workflow.submitted_by = None
+            workflow.approved_by = None
+            workflow.approved_version = None
             publication.version += 1
-            self._edited(publication)
+            if language == publication.original_language:
+                workflow.status = "draft"
+                self._edited(publication)
             return await self._record(
                 principal, publication, "translation.updated", language=language, reason=data.reason
+            )
+
+    async def _assigned_view(
+        self, publication: Publication, workflow: TranslationWorkflow
+    ) -> AssignedTranslationResponse:
+        if workflow.source_version is None:
+            raise EditorialError()
+        revision = await self.session.scalar(
+            select(PublicationRevision).where(
+                PublicationRevision.publication_id == publication.id,
+                PublicationRevision.version == workflow.source_version,
+            )
+        )
+        if revision is None:
+            raise EditorialNotFound()
+        reference = next(
+            (
+                item
+                for item in PublicationResponse.model_validate(revision.snapshot).translations
+                if item.language == publication.original_language
+            ),
+            None,
+        )
+        translation = await self.session.scalar(
+            select(PublicationTranslation).where(
+                PublicationTranslation.publication_id == publication.id,
+                PublicationTranslation.language == workflow.language,
+            )
+        )
+        if translation is None or reference is None:
+            raise EditorialNotFound()
+        return AssignedTranslationResponse(
+            publication_id=publication.id,
+            version=publication.version,
+            translation=TranslationResponse.model_validate(translation),
+            reference=reference,
+            workflow=TranslationWorkflowResponse.model_validate(workflow),
+        )
+
+    async def assigned_translation(
+        self, principal: Principal, publication_id: uuid.UUID, language: Language
+    ) -> AssignedTranslationResponse:
+        async with self._transaction(principal, P.TRANSLATIONS_READ_ASSIGNED):
+            publication = await self._publication(
+                publication_id, principal=principal, assigned_language=language
+            )
+            workflow = await self._workflow(publication_id, language)
+            if workflow.assigned_to != principal.user_id:
+                raise PermissionDenied(P.TRANSLATIONS_READ_ASSIGNED)
+            return await self._assigned_view(publication, workflow)
+
+    async def assigned_translations(
+        self, principal: Principal
+    ) -> list[AssignedTranslationResponse]:
+        async with self._transaction(principal, P.TRANSLATIONS_READ_ASSIGNED):
+            rows = await self.session.scalars(
+                select(TranslationWorkflow)
+                .where(
+                    TranslationWorkflow.assigned_to == principal.user_id,
+                )
+                .order_by(TranslationWorkflow.publication_id, TranslationWorkflow.language)
+            )
+            result: list[AssignedTranslationResponse] = []
+            for workflow in rows:
+                publication = await self._publication(
+                    workflow.publication_id,
+                    principal=principal,
+                    assigned_language=workflow.language,
+                )
+                result.append(await self._assigned_view(publication, workflow))
+            return result
+
+    async def update_assigned_translation(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        language: Language,
+        data: TranslationUpdate,
+    ) -> AssignedTranslationResponse:
+        async with self._transaction(principal, P.TRANSLATIONS_WRITE_ASSIGNED):
+            publication = await self._publication(
+                publication_id, principal=principal, assigned_language=language
+            )
+            if publication.version != data.expected_version:
+                raise EditorialVersionConflict()
+            workflow = await self._workflow(publication_id, language)
+            if (
+                language == publication.original_language
+                or workflow.assigned_to != principal.user_id
+                or workflow.status not in ("draft", "changes_requested", "published", "withdrawn")
+            ):
+                raise PermissionDenied(P.TRANSLATIONS_WRITE_ASSIGNED)
+            translation = await self.session.scalar(
+                select(PublicationTranslation).where(
+                    PublicationTranslation.publication_id == publication_id,
+                    PublicationTranslation.language == language,
+                )
+            )
+            if translation is None:
+                raise EditorialNotFound()
+            if workflow.first_published_at is not None and data.slug != translation.slug:
+                raise EditorialError()
+            translation.slug, translation.title, translation.excerpt, translation.body = (
+                data.slug,
+                data.title,
+                data.excerpt,
+                data.body,
+            )
+            translation.updated_by = principal.user_id
+            workflow.status = "draft"
+            workflow.submitted_by = None
+            workflow.approved_by = None
+            workflow.approved_version = None
+            publication.version += 1
+            await self._record(
+                principal, publication, "translation.updated", language=language, reason=data.reason
+            )
+            return await self._assigned_view(publication, workflow)
+
+    async def assign_translation(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        language: Language,
+        data: TranslationAssignment,
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.TRANSLATIONS_ASSIGN):
+            publication = await self._publication(publication_id, principal=principal)
+            if publication.version != data.expected_version:
+                raise EditorialVersionConflict()
+            if language == publication.original_language or publication.status == "withdrawn":
+                raise EditorialError()
+            original = await self._workflow(publication_id, publication.original_language)
+            if data.source_version not in (original.approved_version, original.published_version):
+                raise EditorialError()
+            if not await has_permission(
+                self.session, data.assigned_to, P.TRANSLATIONS_READ_ASSIGNED
+            ):
+                raise PermissionDenied(P.TRANSLATIONS_READ_ASSIGNED)
+            workflow = await self._workflow(publication_id, language)
+            if workflow.status in ("submitted", "approved"):
+                raise EditorialError()
+            if workflow.status == "rejected":
+                raise EditorialError()
+            workflow.assigned_to = data.assigned_to
+            workflow.source_version = data.source_version
+            workflow.instructions = data.instructions
+            workflow.due_at = data.due_at
+            publication.version += 1
+            return await self._record(
+                principal,
+                publication,
+                "translation.assigned",
+                language=language,
+                assigned_to=str(data.assigned_to),
+                source_version=data.source_version,
+            )
+
+    async def submit_translation(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        language: Language,
+        expected_version: int,
+    ) -> AssignedTranslationResponse:
+        async with self._transaction(principal, P.TRANSLATIONS_SUBMIT_ASSIGNED):
+            publication = await self._publication(
+                publication_id, principal=principal, assigned_language=language
+            )
+            if publication.version != expected_version:
+                raise EditorialVersionConflict()
+            if language == publication.original_language:
+                raise EditorialError()
+            workflow = await self._workflow(publication_id, language)
+            if workflow.assigned_to != principal.user_id or workflow.source_version is None:
+                raise PermissionDenied(P.TRANSLATIONS_SUBMIT_ASSIGNED)
+            if workflow.status not in ("draft", "changes_requested"):
+                raise EditorialError()
+            translation = await self.session.scalar(
+                select(PublicationTranslation).where(
+                    PublicationTranslation.publication_id == publication_id,
+                    PublicationTranslation.language == language,
+                )
+            )
+            if (
+                translation is None
+                or not translation.excerpt.strip()
+                or not translation.body.strip()
+            ):
+                raise EditorialIncompleteDraft()
+            workflow.status = "submitted"
+            workflow.submitted_by = principal.user_id
+            workflow.approved_by = None
+            workflow.approved_version = None
+            publication.version += 1
+            await self._record(principal, publication, "translation.submitted", language=language)
+            return await self._assigned_view(publication, workflow)
+
+    async def review_translation(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        language: Language,
+        data: TranslationReview,
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.TRANSLATIONS_REVIEW):
+            publication = await self._publication(publication_id, principal=principal)
+            if publication.version != data.expected_version:
+                raise EditorialVersionConflict()
+            if language == publication.original_language:
+                raise EditorialError()
+            workflow = await self._workflow(publication_id, language)
+            if workflow.status != "submitted":
+                raise EditorialError()
+            translation = await self.session.scalar(
+                select(PublicationTranslation).where(
+                    PublicationTranslation.publication_id == publication_id,
+                    PublicationTranslation.language == language,
+                )
+            )
+            if translation is None:
+                raise EditorialNotFound()
+            self_review = principal.user_id in (
+                workflow.assigned_to,
+                workflow.submitted_by,
+                translation.created_by,
+                translation.updated_by,
+            )
+            if self_review and not await has_permission(
+                self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
+            ):
+                raise PermissionDenied()
+            if data.decision in ("request_changes", "reject") and data.reason is None:
+                raise EditorialError()
+            workflow.status = {
+                "approve": "approved",
+                "request_changes": "changes_requested",
+                "reject": "rejected",
+            }[data.decision]
+            workflow.approved_by = principal.user_id if data.decision == "approve" else None
+            workflow.approved_version = publication.version if data.decision == "approve" else None
+            publication.version += 1
+            return await self._record(
+                principal,
+                publication,
+                "translation." + workflow.status,
+                language=language,
+                reason=data.reason,
+                **(
+                    {"approved_version": workflow.approved_version}
+                    if data.decision == "approve"
+                    else {}
+                ),
+                **({"super_admin_override": True} if self_review else {}),
+            )
+
+    async def reopen_translation(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        language: Language,
+        data: PublicationAction,
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_REOPEN):
+            if not await has_permission(self.session, principal.user_id, P.SUPER_ADMIN_MANAGE):
+                raise PermissionDenied(P.SUPER_ADMIN_MANAGE)
+            publication = await self._publication(publication_id, principal=principal)
+            if publication.version != data.expected_version:
+                raise EditorialVersionConflict()
+            if language == publication.original_language:
+                raise EditorialError()
+            workflow = await self._workflow(publication_id, language)
+            if workflow.status != "rejected":
+                raise EditorialError()
+            workflow.status = "draft"
+            workflow.submitted_by = None
+            workflow.approved_by = None
+            workflow.approved_version = None
+            publication.version += 1
+            return await self._record(
+                principal,
+                publication,
+                "translation.reopened",
+                language=language,
+                reason=data.reason,
+            )
+
+    async def publish_translation(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        language: Language,
+        expected_version: int,
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_PUBLISH):
+            publication = await self._publication(publication_id, principal=principal)
+            if publication.version != expected_version:
+                raise EditorialVersionConflict()
+            if language == publication.original_language or publication.published_version is None:
+                raise EditorialError()
+            workflow = await self._workflow(publication_id, language)
+            if workflow.status != "approved" or workflow.approved_version is None:
+                raise EditorialError()
+            revision = await self.session.scalar(
+                select(PublicationRevision).where(
+                    PublicationRevision.publication_id == publication_id,
+                    PublicationRevision.version == workflow.approved_version,
+                )
+            )
+            if revision is None:
+                raise EditorialError()
+            approved = PublicationResponse.model_validate(revision.snapshot)
+            translation = next(
+                (item for item in approved.translations if item.language == language), None
+            )
+            if translation is None:
+                raise EditorialError()
+            media = [item for item in approved.media if item.language == language]
+            for media_id in sorted({item.media_id for item in media}):
+                await self._active_media(principal, media_id)
+            await self.session.execute(
+                delete(LiveMedia).where(
+                    LiveMedia.publication_id == publication_id, LiveMedia.language == language
+                )
+            )
+            await self.session.execute(
+                delete(LiveTranslation).where(
+                    LiveTranslation.publication_id == publication_id,
+                    LiveTranslation.language == language,
+                )
+            )
+            inserted = await self.session.scalar(
+                insert(LiveTranslation)
+                .values(
+                    id=uuid.uuid4(),
+                    publication_id=publication_id,
+                    version=revision.version,
+                    language=language,
+                    slug=translation.slug,
+                    title=translation.title,
+                    excerpt=translation.excerpt,
+                    body=translation.body,
+                )
+                .on_conflict_do_nothing()
+                .returning(LiveTranslation.id)
+            )
+            if inserted is None:
+                raise EditorialSlugConflict()
+            for item in media:
+                self.session.add(
+                    LiveMedia(
+                        publication_id=publication_id,
+                        version=revision.version,
+                        **item.model_dump(
+                            include={
+                                "media_id",
+                                "language",
+                                "position",
+                                "is_cover",
+                                "alt_text",
+                                "caption",
+                            }
+                        ),
+                    )
+                )
+            now = self.auth.clock()
+            workflow.status = "published"
+            workflow.published_version = revision.version
+            workflow.first_published_at = workflow.first_published_at or now
+            workflow.published_at = now
+            publication.version += 1
+            return await self._record(
+                principal,
+                publication,
+                "translation.published",
+                language=language,
+                approved_version=revision.version,
+            )
+
+    async def withdraw_translation(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        language: Language,
+        data: PublicationAction,
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_WITHDRAW):
+            publication = await self._publication(publication_id, principal=principal)
+            if publication.version != data.expected_version:
+                raise EditorialVersionConflict()
+            if language == publication.original_language or publication.published_version is None:
+                raise EditorialError()
+            workflow = await self._workflow(publication_id, language)
+            if workflow.published_version is None:
+                raise EditorialError()
+            withdrawn_version = workflow.published_version
+            await self.session.execute(
+                delete(LiveMedia).where(
+                    LiveMedia.publication_id == publication_id,
+                    LiveMedia.language == language,
+                )
+            )
+            await self.session.execute(
+                delete(LiveTranslation).where(
+                    LiveTranslation.publication_id == publication_id,
+                    LiveTranslation.language == language,
+                )
+            )
+            workflow.status = "withdrawn"
+            workflow.published_version = None
+            workflow.published_at = None
+            publication.version += 1
+            return await self._record(
+                principal,
+                publication,
+                "translation.withdrawn",
+                language=language,
+                withdrawn_version=withdrawn_version,
+                reason=data.reason,
             )
 
     async def revisions(
         self, principal: Principal, publication_id: uuid.UUID, limit: int, offset: int
     ) -> list[RevisionResponse]:
         async with self._transaction(principal, P.PUBLICATIONS_READ):
-            await self._publication(publication_id)
+            await self._publication(publication_id, principal=principal)
             rows = await self.session.scalars(
                 select(PublicationRevision)
                 .where(
@@ -651,7 +1161,7 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, version: int
     ) -> RevisionResponse:
         async with self._transaction(principal, P.PUBLICATIONS_READ):
-            await self._publication(publication_id)
+            await self._publication(publication_id, principal=principal)
             revision = await self.session.scalar(
                 select(PublicationRevision).where(
                     PublicationRevision.publication_id == publication_id,
@@ -666,7 +1176,7 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, limit: int, offset: int
     ) -> list[EventResponse]:
         async with self._transaction(principal, P.PUBLICATIONS_READ):
-            await self._publication(publication_id)
+            await self._publication(publication_id, principal=principal)
             rows = await self.session.scalars(
                 select(PublicationEvent)
                 .where(
@@ -677,6 +1187,104 @@ class EditorialService:
                 .offset(offset)
             )
             return [EventResponse.model_validate(row) for row in rows]
+
+    async def notifications(self, principal: Principal) -> list[EditorialNotification]:
+        async with self._transaction(principal, None):
+            permissions = await get_permissions(self.session, principal.user_id)
+            if not permissions.intersection(
+                {
+                    P.PUBLICATIONS_READ,
+                    P.TRANSLATIONS_READ_ASSIGNED,
+                    P.PUBLICATIONS_REVIEW,
+                    P.PUBLICATIONS_PUBLISH,
+                }
+            ):
+                raise PermissionDenied()
+            assignment_rows = await self.session.execute(
+                select(TranslationWorkflow.publication_id, TranslationWorkflow.language).where(
+                    TranslationWorkflow.assigned_to == principal.user_id
+                )
+            )
+            assignments = {(row[0], row[1]) for row in assignment_rows}
+            rows = await self.session.execute(
+                select(PublicationEvent, Publication.created_by)
+                .join(Publication, Publication.id == PublicationEvent.publication_id)
+                .where(
+                    PublicationEvent.action.in_(
+                        (
+                            "publication.submitted",
+                            "publication.approved",
+                            "publication.changes_requested",
+                            "publication.rejected",
+                            "publication.published",
+                            "publication.withdrawn",
+                            "translation.assigned",
+                            "translation.submitted",
+                            "translation.approved",
+                            "translation.changes_requested",
+                            "translation.rejected",
+                            "translation.published",
+                            "translation.withdrawn",
+                            "translation.reopened",
+                        )
+                    )
+                )
+                .order_by(PublicationEvent.occurred_at.desc())
+                .limit(300)
+            )
+            notices: list[EditorialNotification] = []
+            for event, created_by in rows:
+                raw_language = event.details.get("language")
+                language = raw_language if raw_language in ("fr", "ht", "en") else None
+                own_article = created_by == principal.user_id and P.PUBLICATIONS_READ in permissions
+                assigned = (event.publication_id, language) in assignments
+                reviewer = (
+                    event.action in ("publication.submitted", "translation.submitted")
+                    and P.PUBLICATIONS_REVIEW in permissions
+                )
+                publisher = (
+                    event.action in ("publication.approved", "translation.approved")
+                    and P.PUBLICATIONS_PUBLISH in permissions
+                )
+                if not (own_article or assigned or reviewer or publisher):
+                    continue
+                reason = event.details.get("reason")
+                notices.append(
+                    EditorialNotification(
+                        publication_id=event.publication_id,
+                        version=event.version,
+                        action=event.action,
+                        language=language,
+                        occurred_at=event.occurred_at,
+                        reason=reason if isinstance(reason, str) else None,
+                    )
+                )
+            withdrawals = await self.session.scalars(
+                select(WithdrawalRequest)
+                .where(
+                    (WithdrawalRequest.requested_by == principal.user_id)
+                    | (WithdrawalRequest.status == "pending")
+                )
+                .order_by(WithdrawalRequest.requested_at.desc())
+                .limit(50)
+            )
+            for request in withdrawals:
+                if (
+                    request.requested_by != principal.user_id
+                    and P.PUBLICATIONS_WITHDRAW not in permissions
+                ):
+                    continue
+                notices.append(
+                    EditorialNotification(
+                        publication_id=request.publication_id,
+                        version=request.decision_public_version or request.public_version,
+                        action=f"withdrawal.{request.status}",
+                        occurred_at=request.decided_at or request.requested_at,
+                        reason=request.decision_reason or request.reason,
+                    )
+                )
+            notices.sort(key=lambda item: item.occurred_at, reverse=True)
+            return notices[:50]
 
     @staticmethod
     def _restore_taxonomy(publication: Publication, previous: PublicationResponse) -> None:
@@ -704,7 +1312,7 @@ class EditorialService:
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_RESTORE):
             await self.auth.authorize(principal, P.PUBLICATIONS_WRITE)
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             self._mutable(publication, data.expected_version)
             if data.revision_version == publication.version:
                 raise EditorialError()
@@ -718,6 +1326,33 @@ class EditorialService:
                 raise EditorialNotFound()
             previous = PublicationResponse.model_validate(revision.snapshot)
             self._restore_taxonomy(publication, previous)
+            current_slugs = {
+                item.language: item.slug for item in await self._translations(publication_id)
+            }
+            restored_languages = {item.language for item in previous.translations}
+            workflows = await self.session.scalars(
+                select(TranslationWorkflow).where(
+                    TranslationWorkflow.publication_id == publication_id
+                )
+            )
+            for workflow in workflows:
+                if workflow.language not in restored_languages:
+                    if workflow.first_published_at is not None:
+                        raise EditorialError()
+                    await self.session.delete(workflow)
+                else:
+                    restored = next(
+                        item for item in previous.translations if item.language == workflow.language
+                    )
+                    if (
+                        workflow.first_published_at is not None
+                        and current_slugs[workflow.language] != restored.slug
+                    ):
+                        raise EditorialError()
+                    workflow.status = "draft"
+                    workflow.approved_by = None
+                    workflow.approved_version = None
+                    workflow.submitted_by = None
             for media_id in sorted({media.media_id for media in previous.media}):
                 await self._active_media(principal, media_id)
             await self.session.execute(
@@ -771,19 +1406,28 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, expected_version: int
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_SUBMIT):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             self._mutable(publication, expected_version)
             translations = await self._translations(publication.id)
             if (
                 publication.geography_needs_review
                 or publication.category is None
                 or not translations
-                or any(not item.excerpt.strip() or not item.body.strip() for item in translations)
+                or any(
+                    not item.excerpt.strip() or not item.body.strip()
+                    for item in translations
+                    if item.language == publication.original_language
+                )
             ):
                 raise EditorialIncompleteDraft()
             publication.status = "submitted"
             publication.submitted_by = principal.user_id
             publication.approved_by = None
+            original = await self._workflow(publication_id, publication.original_language)
+            original.status = "submitted"
+            original.submitted_by = principal.user_id
+            original.approved_by = None
+            original.approved_version = None
             publication.version += 1
             return await self._record(principal, publication, "publication.submitted")
 
@@ -791,7 +1435,7 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, data: PublicationReview
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_REVIEW):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             if publication.version != data.expected_version:
                 raise EditorialVersionConflict()
             if publication.status != "submitted":
@@ -823,46 +1467,102 @@ class EditorialService:
                 self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
             ):
                 raise PermissionDenied()
-            if data.decision == "request_changes" and data.reason is None:
+            if data.decision in ("request_changes", "reject") and data.reason is None:
                 raise EditorialError()
-            publication.status = "approved" if data.decision == "approve" else "changes_requested"
+            publication.status = {
+                "approve": "approved",
+                "request_changes": "changes_requested",
+                "reject": "rejected",
+            }[data.decision]
             publication.approved_by = principal.user_id if data.decision == "approve" else None
+            workflows = await self.session.scalars(
+                select(TranslationWorkflow).where(
+                    TranslationWorkflow.publication_id == publication_id
+                )
+            )
+            for workflow in workflows:
+                if workflow.language == publication.original_language:
+                    workflow.status = publication.status
+                    workflow.approved_by = publication.approved_by
+                    workflow.approved_version = None
             publication.version += 1
-            return await self._record(
+            result = await self._record(
                 principal,
                 publication,
                 "publication." + publication.status,
                 reason=data.reason,
                 **({"super_admin_override": True} if self_review else {}),
             )
+            if data.decision == "approve":
+                workflows = await self.session.scalars(
+                    select(TranslationWorkflow).where(
+                        TranslationWorkflow.publication_id == publication_id,
+                        TranslationWorkflow.status == "approved",
+                        TranslationWorkflow.language == publication.original_language,
+                    )
+                )
+                for workflow in workflows:
+                    workflow.approved_version = result.version
+            await self.session.flush()
+            return await self._response(publication)
 
     async def publish(
-        self, principal: Principal, publication_id: uuid.UUID, expected_version: int
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        expected_version: int,
+        *,
+        direct_exception: bool = False,
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_PUBLISH):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             if publication.version != expected_version:
                 raise EditorialVersionConflict()
             if publication.status != "approved" or publication.approved_by is None:
                 raise EditorialError()
+            original = await self._workflow(publication_id, publication.original_language)
+            if original.approved_version is None:
+                raise EditorialError()
             revision = await self.session.scalar(
                 select(PublicationRevision).where(
                     PublicationRevision.publication_id == publication.id,
-                    PublicationRevision.version == publication.version,
+                    PublicationRevision.version == original.approved_version,
                 )
             )
             if revision is None or revision.snapshot.get("status") != "approved":
                 raise EditorialError()
             approved = PublicationResponse.model_validate(revision.snapshot)
-            for media_id in sorted({media.media_id for media in approved.media}):
+            approved_languages = {
+                row.language
+                for row in await self.session.scalars(
+                    select(TranslationWorkflow).where(
+                        TranslationWorkflow.publication_id == publication_id,
+                        TranslationWorkflow.approved_version == revision.version,
+                        TranslationWorkflow.status == "approved",
+                    )
+                )
+            }
+            if publication.original_language not in approved_languages:
+                raise EditorialError()
+            for media_id in sorted(
+                {media.media_id for media in approved.media if media.language in approved_languages}
+            ):
                 await self._active_media(principal, media_id)
             await self.session.execute(
-                delete(LiveMedia).where(LiveMedia.publication_id == publication.id)
+                delete(LiveMedia).where(
+                    LiveMedia.publication_id == publication.id,
+                    LiveMedia.language.in_(approved_languages),
+                )
             )
             await self.session.execute(
-                delete(LiveTranslation).where(LiveTranslation.publication_id == publication.id)
+                delete(LiveTranslation).where(
+                    LiveTranslation.publication_id == publication.id,
+                    LiveTranslation.language.in_(approved_languages),
+                )
             )
             for translation in approved.translations:
+                if translation.language not in approved_languages:
+                    continue
                 inserted = await self.session.scalar(
                     insert(LiveTranslation)
                     .values(
@@ -881,6 +1581,8 @@ class EditorialService:
                 if inserted is None:
                     raise EditorialSlugConflict()
             for media in approved.media:
+                if media.language not in approved_languages:
+                    continue
                 self.session.add(
                     LiveMedia(
                         publication_id=publication.id,
@@ -898,22 +1600,72 @@ class EditorialService:
                     )
                 )
             publication.published_version = revision.version
-            publication.published_at = self.auth.clock()
-            publication.status = "published"
+            now = self.auth.clock()
+            publication.published_at = now
             publication.version += 1
+            workflows = await self.session.scalars(
+                select(TranslationWorkflow).where(
+                    TranslationWorkflow.publication_id == publication_id,
+                    TranslationWorkflow.language.in_(approved_languages),
+                )
+            )
+            for workflow in workflows:
+                workflow.status = "published"
+                workflow.published_version = revision.version
+                workflow.first_published_at = workflow.first_published_at or now
+                workflow.published_at = now
+            publication.status = "published"
             return await self._record(
-                principal, publication, "publication.published", approved_version=revision.version
+                principal,
+                publication,
+                "publication.published",
+                approved_version=revision.version,
+                **({"direct_exception": True} if direct_exception else {}),
+            )
+
+    async def direct_publish(
+        self, principal: Principal, publication_id: uuid.UUID, data: DirectPublish
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_PUBLISH):
+            publication = await self._publication(publication_id, principal=principal)
+            if publication.version != data.expected_version:
+                raise EditorialVersionConflict()
+            if publication.created_by != principal.user_id:
+                raise PermissionDenied(P.PUBLICATIONS_PUBLISH)
+            if publication.status not in ("draft", "changes_requested"):
+                raise EditorialError()
+            submitted = await self.submit(principal, publication_id, publication.version)
+            approved = await self.review(
+                principal,
+                publication_id,
+                PublicationReview(
+                    expected_version=submitted.version,
+                    decision="approve",
+                    reason=data.reason,
+                ),
+            )
+            return await self.publish(
+                principal, publication_id, approved.version, direct_exception=True
             )
 
     async def reopen(
         self, principal: Principal, publication_id: uuid.UUID, data: PublicationAction
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_REOPEN):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             if publication.version != data.expected_version:
                 raise EditorialVersionConflict()
-            if publication.status not in ("approved", "published", "withdrawn"):
+            if publication.status not in ("approved", "published", "withdrawn", "rejected"):
                 raise EditorialError()
+            if publication.status == "rejected" and not await has_permission(
+                self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
+            ):
+                raise PermissionDenied(P.SUPER_ADMIN_MANAGE)
+            original = await self._workflow(publication_id, publication.original_language)
+            original.status = "draft"
+            original.approved_by = None
+            original.approved_version = None
+            original.submitted_by = None
             self._edited(publication)
             publication.version += 1
             return await self._record(
@@ -924,7 +1676,7 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, data: PublicationAction
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WITHDRAW):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             public_version = self._live_version(publication, data.expected_version)
             pending = await self._pending_withdrawal(publication_id)
             if pending is not None:
@@ -966,6 +1718,15 @@ class EditorialService:
         await self.session.execute(
             delete(LiveTranslation).where(LiveTranslation.publication_id == publication.id)
         )
+        workflows = await self.session.scalars(
+            select(TranslationWorkflow).where(
+                TranslationWorkflow.publication_id == publication.id,
+            )
+        )
+        for workflow in workflows:
+            workflow.status = "withdrawn"
+            workflow.published_version = None
+            workflow.published_at = None
         publication.published_version = None
         publication.published_at = None
         publication.approved_by = None
@@ -1006,7 +1767,7 @@ class EditorialService:
         self, principal: Principal, publication_id: uuid.UUID, data: WithdrawalCreate
     ) -> WithdrawalResponse:
         async with self._transaction(principal, P.PUBLICATIONS_REQUEST_WITHDRAWAL):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             existing = await self.session.get(WithdrawalRequest, (publication_id, data.request_id))
             if existing is not None:
                 if existing.requested_by != principal.user_id or existing.reason != data.reason:
@@ -1036,7 +1797,7 @@ class EditorialService:
         data: WithdrawalDecision,
     ) -> WithdrawalResponse:
         async with self._transaction(principal, P.PUBLICATIONS_WITHDRAW):
-            publication = await self._publication(publication_id)
+            publication = await self._publication(publication_id, principal=principal)
             request = await self.session.get(WithdrawalRequest, (publication_id, request_id))
             if request is None:
                 raise EditorialNotFound()

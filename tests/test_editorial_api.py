@@ -12,11 +12,72 @@ from souplas.domains.auth.service import AuthService
 from souplas.domains.editorial.public import PublicPublicationService
 from souplas.main import create_app
 from souplas.models.editorial import WithdrawalRequest
-from souplas.models.identity import Permission, Role, RolePermission
+from souplas.models.identity import Permission, Role, RolePermission, UserRole
 from test_editorial import accepted_report, publication
 from test_editorial_workflow import released
 
 PREFIX = "/api/v1/editorial/publications"
+
+
+async def test_assigned_translation_http_exposes_only_its_language(
+    client: AsyncClient, auth_db: AuthDatabase, reporting_actors: ReportingActors
+) -> None:
+    actors = reporting_actors
+    article = await released(auth_db, actors)
+    role_id = await auth_db.connection.scalar(select(Role.id).where(Role.code == "translator"))
+    await auth_db.connection.execute(
+        UserRole.__table__.insert().values(user_id=actors.reader.principal.user_id, role_id=role_id)
+    )
+    path = f"{PREFIX}/{article.id}"
+    added = await client.post(
+        path + "/translations",
+        headers=actors.editor.headers,
+        json={
+            "expected_version": article.version,
+            "language": "en",
+            "slug": "water-access",
+            "title": "Water access",
+            "excerpt": "Draft",
+            "body": "Draft body",
+        },
+    )
+    assert added.status_code == 201
+    assigned = await client.post(
+        path + "/translations/en/assign",
+        headers=actors.admin.headers,
+        json={
+            "expected_version": added.json()["version"],
+            "assigned_to": str(actors.reader.principal.user_id),
+            "source_version": 3,
+        },
+    )
+    assert assigned.status_code == 200
+    assert (await client.get(path, headers=actors.reader.headers)).status_code == 403
+    assert (await client.get(path + "/revisions", headers=actors.reader.headers)).status_code == 403
+    assert (
+        await client.put(
+            path + "/translations/en",
+            headers=actors.reader.headers,
+            json={
+                "expected_version": assigned.json()["version"],
+                "slug": "water-access",
+                "title": "Leaked",
+                "excerpt": "No",
+                "body": "No",
+            },
+        )
+    ).status_code == 403
+    own = f"/api/v1/editorial/assigned-translations/{article.id}/en"
+    scoped = await client.get(own, headers=actors.reader.headers)
+    assert scoped.status_code == 200
+    assert scoped.json()["reference"]["body"] == "Article redige"
+    assert "translations" not in scoped.json()
+    assert (
+        await client.get(
+            f"/api/v1/editorial/assigned-translations/{article.id}/fr",
+            headers=actors.reader.headers,
+        )
+    ).status_code == 403
 
 
 @pytest.mark.parametrize("outcome", ["accept", "refuse", "direct"])
@@ -515,6 +576,37 @@ async def test_http_workflow_and_public_multilingual_content(
     french = await client.get(public_path + "/fr/acces-eau")
     creole = await client.get(public_path + "/ht/akse-dlo")
     assert french.status_code == 200 and french.json()["body"] == "Article redige"
+    assert creole.status_code == 404
+    assigned = await client.post(
+        path + "/translations/ht/assign",
+        headers=actors.admin.headers,
+        json={
+            "expected_version": 5,
+            "assigned_to": str(actors.editor.principal.user_id),
+            "source_version": 4,
+        },
+    )
+    assert assigned.status_code == 200
+    submitted_translation = await client.post(
+        f"/api/v1/editorial/assigned-translations/{article.id}/ht/submit",
+        headers=actors.editor.headers,
+        json={"expected_version": 6},
+    )
+    assert submitted_translation.status_code == 200
+    reviewed_translation = await client.post(
+        path + "/translations/ht/review",
+        headers=actors.admin.headers,
+        json={"expected_version": 7, "decision": "approve"},
+    )
+    assert reviewed_translation.status_code == 200
+    published_translation = await client.post(
+        path + "/translations/ht/publish",
+        headers=actors.super_admin.headers,
+        json={"expected_version": 8},
+    )
+    assert published_translation.status_code == 200
+    french = await client.get(public_path + "/fr/acces-eau")
+    creole = await client.get(public_path + "/ht/akse-dlo")
     assert creole.status_code == 200 and creole.json()["body"] == "Atik an kreyol"
     assert french.headers["cache-control"] == "no-store"
     assert set(french.json()) == {
@@ -544,14 +636,14 @@ async def test_http_workflow_and_public_multilingual_content(
     reopened = await client.post(
         path + "/reopen",
         headers=actors.editor.headers,
-        json={"expected_version": 5, "reason": "Correction du texte"},
+        json={"expected_version": 9, "reason": "Correction du texte"},
     )
     assert reopened.status_code == 200 and reopened.json()["status"] == "draft"
     assert (await client.get(public_path + "/fr/acces-eau")).status_code == 200
     withdrawn = await client.post(
         path + "/withdraw",
         headers=actors.super_admin.headers,
-        json={"expected_version": 6, "reason": "Verifier les informations"},
+        json={"expected_version": 10, "reason": "Verifier les informations"},
     )
     assert withdrawn.status_code == 200 and withdrawn.json()["status"] == "withdrawn"
     hidden = await client.get(public_path + "/fr/acces-eau")

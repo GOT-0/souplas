@@ -27,7 +27,7 @@ Depuis **Rédaction → Nouvel article**, saisissez le titre de travail et chois
 la langue originale. **Créer le brouillon** ouvre la fiche. Vous pouvez enregistrer
 le texte en plusieurs fois et retrouver la fiche dans **Publications**. Pour
 soumettre l’article, enregistrez le classement géographique, la rubrique, le résumé
-et le texte de chaque langue présente.
+et le texte de la langue originale. Les traductions sont validées séparément.
 
 La création directe exige `publications.write`. La création depuis un rapport
 exige aussi `reporting.read_all` et une révision acceptée. Un rapport peut être
@@ -256,9 +256,75 @@ la nouvelle approbation et publication. Le retrait masque immediatement toutes
 les langues et conserve l'historique. Republier apres retrait exige une nouvelle
 soumission et approbation.
 
-Un ancien slug reste reserve dans la consultation publique tant que sa version
-reste en ligne. Si une autre publication utilise ce slug dans son brouillon,
-sa mise en ligne renvoie `409` et est entierement annulee.
+L'URL d'une langue reste réservée après sa première publication, y compris pendant
+une correction ou après un retrait. Une tentative de changement de slug est refusée.
+
+## Validation indépendante des langues (migration 0026)
+
+La migration `0026_editorial_languages` crée `editorial_translation_workflows` avec une
+ligne par publication et langue. Elle reprend les états existants et les dates de
+première publication prouvées par les événements. Elle ne crée aucune ligne publique.
+La migration `0027_language_media_release` étend le garde en base aux médias d'une
+traduction approuvée séparément. Texte et médias publics doivent correspondre à la
+même révision approuvée de leur langue.
+Les nouveaux droits sont `translations.read_assigned`, `translations.write_assigned`,
+`translations.submit_assigned`, `translations.assign` et `translations.review`. Le rôle
+`translator` peut se cumuler avec `editor`. Le libellé du rôle `editor` devient
+« Rédacteur ».
+
+La soumission de l'article original exige son classement, son résumé et son corps.
+Les autres langues suivent ensuite chacune leur propre soumission et validation.
+Un Admin attribue la langue avec l'identifiant du traducteur, la révision source
+approuvée, des consignes facultatives et une échéance facultative. L'attribution
+donne accès uniquement à la traduction et à l'original figé de référence via
+`/redaction/traductions`; elle ne donne pas accès à la fiche complète, aux autres
+langues ni aux révisions de l'article. La liste générale des articles d'un
+Rédacteur est limitée à ses propres créations. La fiche et les révisions
+appliquent la même portée. Les vues « Mes articles », « À corriger »,
+« À examiner », « Traductions attribuées », « Prêts à publier », « En ligne »,
+« Refusés », « Demandes de retrait » et « Archives » sont accessibles selon
+les droits.
+
+| Étape | Acteur et condition | Effet |
+|---|---|---|
+| Attribuer | Admin, original approuvé, traducteur actif | Révision source et consignes fixées |
+| Soumettre | Traducteur attribué, résumé et corps complets | Révision soumise et audit |
+| Approuver ou demander des corrections | Admin indépendant | Décision par langue et motif des corrections |
+| Refuser | Admin indépendant, motif obligatoire | Sortie de la file active |
+| Rouvrir un refus | Super Admin, motif obligatoire | Retour au brouillon |
+| Publier une langue | Super Admin, révision approuvée | Projection publique de cette langue seulement |
+| Retirer une langue | Super Admin, motif obligatoire | La langue est masquée, les autres restent visibles |
+
+L'original suit les mêmes principes. Un refus motivé n'efface ni la contribution
+ni les événements. Le Super Admin peut rouvrir un refus. Pour son propre article,
+il dispose d'une publication directe **explicitement confirmée** : la transaction
+conserve trois événements distincts de soumission, d'approbation personnelle
+(`super_admin_override`) et de publication (`direct_exception`). La version
+publiée d'une langue est sa révision approuvée propre. Publier l'anglais plus
+tard, ou republier le français corrigé, conserve l'autre langue et ses médias.
+Une correction reste privée jusqu'à sa validation. La première date de publication
+par langue reste conservée, même après un retrait. Un slug ne peut plus changer
+après cette première publication.
+
+Nouvelles routes sous `/api/v1/editorial` :
+
+| Méthode | Route | Usage |
+|---|---|---|
+| GET | `/assigned-translations` | Liste des attributions du compte |
+| GET / PUT | `/assigned-translations/{id}/{language}` | Travail attribué et original de référence |
+| POST | `/assigned-translations/{id}/{language}/submit` | Soumission de la langue |
+| POST | `/publications/{id}/translations/{language}/assign` | Attribution par l'Admin |
+| POST | `/publications/{id}/translations/{language}/review` | Approbation, corrections ou refus |
+| POST | `/publications/{id}/translations/{language}/publish` | Publication par le Super Admin |
+| POST | `/publications/{id}/translations/{language}/withdraw` | Retrait de cette seule langue |
+| POST | `/publications/{id}/translations/{language}/reopen` | Réouverture d'un refus |
+| POST | `/publications/{id}/direct-publish` | Exception personnelle confirmée du Super Admin |
+| GET | `/notifications` | Tâches et décisions issues de l'audit et des demandes de retrait |
+
+Toutes les écritures exigent `expected_version`. Le site et l'API publique lisent
+les versions `LiveTranslation` et `LiveMedia` par langue. Recherche, lecteur,
+sélecteur de langue, commentaires, mentions J'aime, newsletter et accès aux
+médias ne supposent plus une version identique pour toutes les langues.
 
 ## Gestion de la une
 
@@ -323,3 +389,18 @@ Invoke-RestMethod http://127.0.0.1:8000/api/v1/publications
 Les tests de domaine et HTTP utilisent les migrations reelles dans des schemas
 temporaires annules apres chaque test. Ils ne creent aucun compte ni article
 de demonstration dans les tables publiques du projet.
+
+Validation du lot multilingue (12 décembre 2026) : `ruff`, `mypy`, `alembic
+upgrade head`, `alembic current`, `alembic check` et la suite `pytest` complète
+passent avec PostgreSQL de test. Dans `web/`, `typecheck`, `build` et les scénarios
+`test:smoke`, `test:workspace`, `test:reader`, `test:editorial-history`,
+`test:operations` et `test:newsletter` passent. Les tests Python incluent les
+appels HTTP, les droits par rôle, la publication indépendante et les médias par
+langue. Aucun déploiement ni exercice de restauration des sauvegardes n'a été
+effectué pendant cette validation locale.
+
+Avant une mise en production, suivre la sauvegarde PostgreSQL et médias, l'essai
+de restauration, l'ordre de migration et les contrôles après déploiement de
+[DEPLOIEMENT_VPS.md](DEPLOIEMENT_VPS.md). Les migrations `0026` et `0027`
+refusent le retour arrière destructeur : une reprise nécessite la restauration
+contrôlée de la base et des médias sauvegardés avant migration.

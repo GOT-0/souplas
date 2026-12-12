@@ -28,6 +28,7 @@ from souplas.models.editorial import (
     PublicationEvent,
     PublicationRevision,
     PublicationTranslation,
+    TranslationWorkflow,
 )
 from souplas.models.identity import Permission, Role, RolePermission, User, UserProfile, UserRole
 from souplas.models.media import LiveMedia, MediaAsset, MediaEvent, PublicationMedia
@@ -89,6 +90,7 @@ __all__ = [
     "PublicationEvent",
     "PublicationRevision",
     "PublicationTranslation",
+    "TranslationWorkflow",
     "Report",
     "ReportingAssignment",
     "ReportingEvent",

@@ -17,6 +17,7 @@ from souplas.models.editorial import (
     Publication,
     PublicationEvent,
     PublicationRevision,
+    TranslationWorkflow,
 )
 from souplas.models.identity import UserProfile
 from souplas.models.media import LiveMedia, MediaAsset
@@ -74,9 +75,11 @@ class PublicPublicationService:
                     LiveTranslation.slug,
                     LiveTranslation.title,
                     LiveTranslation.excerpt,
-                    func.coalesce(first_release.c.first_at, Publication.published_at).label(
-                        "published_at"
-                    ),
+                    func.coalesce(
+                        first_release.c.first_at,
+                        TranslationWorkflow.first_published_at,
+                        Publication.published_at,
+                    ).label("published_at"),
                     PublicationRevision.snapshot["geographic_scope"].astext.label(
                         "geographic_scope"
                     ),
@@ -108,7 +111,11 @@ class PublicPublicationService:
             else:
                 rows = await self.session.execute(
                     query.order_by(
-                        func.coalesce(first_release.c.first_at, Publication.published_at).desc(),
+                        func.coalesce(
+                            first_release.c.first_at,
+                            TranslationWorkflow.first_published_at,
+                            Publication.published_at,
+                        ).desc(),
                         Publication.id,
                     ).limit(3)
                 )
@@ -118,10 +125,15 @@ class PublicPublicationService:
                     select(LiveMedia, MediaAsset)
                     .join(MediaAsset, MediaAsset.id == LiveMedia.media_id)
                     .join(Publication, Publication.id == LiveMedia.publication_id)
+                    .join(
+                        LiveTranslation,
+                        (LiveTranslation.publication_id == LiveMedia.publication_id)
+                        & (LiveTranslation.language == LiveMedia.language),
+                    )
                     .where(
                         LiveMedia.publication_id.in_([card.id for card in cards]),
                         LiveMedia.language == language,
-                        LiveMedia.version == Publication.published_version,
+                        LiveMedia.version == LiveTranslation.version,
                         MediaAsset.status == "active",
                     )
                     .order_by(
@@ -175,7 +187,9 @@ class PublicPublicationService:
                 LiveTranslation.title,
                 LiveTranslation.excerpt,
                 LiveTranslation.body,
-                Publication.published_at,
+                func.coalesce(
+                    TranslationWorkflow.first_published_at, Publication.published_at
+                ).label("published_at"),
                 PublicationRevision.snapshot["geographic_scope"].astext.label("geographic_scope"),
                 PublicationRevision.snapshot["category"].astext.label("category"),
                 func.coalesce(PublicationRevision.snapshot["topics"], text("'[]'::jsonb")).label(
@@ -190,8 +204,13 @@ class PublicPublicationService:
             )
             .join(
                 LiveTranslation,
-                (LiveTranslation.publication_id == Publication.id)
-                & (LiveTranslation.version == Publication.published_version),
+                LiveTranslation.publication_id == Publication.id,
+            )
+            .join(
+                TranslationWorkflow,
+                (TranslationWorkflow.publication_id == LiveTranslation.publication_id)
+                & (TranslationWorkflow.language == LiveTranslation.language)
+                & (TranslationWorkflow.published_version == LiveTranslation.version),
             )
             .join(
                 PublicationRevision,
@@ -232,7 +251,9 @@ class PublicPublicationService:
                     LiveTranslation.slug,
                     LiveTranslation.title,
                     LiveTranslation.excerpt,
-                    Publication.published_at,
+                    func.coalesce(
+                        TranslationWorkflow.first_published_at, Publication.published_at
+                    ).label("published_at"),
                     PublicationRevision.snapshot["geographic_scope"].astext.label(
                         "geographic_scope"
                     ),
@@ -271,9 +292,13 @@ class PublicPublicationService:
             if continent is not None:
                 query = query.where(Country.continent == continent)
             if published_from is not None:
-                query = query.where(func.date(Publication.published_at) >= published_from)
+                query = query.where(
+                    func.date(TranslationWorkflow.first_published_at) >= published_from
+                )
             if published_to is not None:
-                query = query.where(func.date(Publication.published_at) <= published_to)
+                query = query.where(
+                    func.date(TranslationWorkflow.first_published_at) <= published_to
+                )
             if topic is not None:
                 query = query.where(PublicationRevision.snapshot["topics"].contains([topic]))
             if major_issues:
@@ -291,7 +316,7 @@ class PublicPublicationService:
                     )
                 )
             rows = await self.session.execute(
-                query.order_by(Publication.published_at.desc(), Publication.id)
+                query.order_by(TranslationWorkflow.first_published_at.desc(), Publication.id)
                 .limit(limit)
                 .offset(offset)
             )
@@ -344,9 +369,9 @@ class PublicPublicationService:
             if continent is not None:
                 filters.append(Country.continent == continent)
             if published_from is not None:
-                filters.append(func.date(Publication.published_at) >= published_from)
+                filters.append(func.date(TranslationWorkflow.first_published_at) >= published_from)
             if published_to is not None:
-                filters.append(func.date(Publication.published_at) <= published_to)
+                filters.append(func.date(TranslationWorkflow.first_published_at) <= published_to)
             if normalized_query:
                 pattern = (
                     "%"
@@ -385,7 +410,9 @@ class PublicPublicationService:
                     LiveTranslation.slug,
                     LiveTranslation.title,
                     LiveTranslation.excerpt,
-                    Publication.published_at,
+                    func.coalesce(
+                        TranslationWorkflow.first_published_at, Publication.published_at
+                    ).label("published_at"),
                     PublicationRevision.snapshot["geographic_scope"].astext.label(
                         "geographic_scope"
                     ),
@@ -402,7 +429,7 @@ class PublicPublicationService:
                     Country.continent.label("continent"),
                     UserProfile.display_name.label("author_display_name"),
                 )
-                .order_by(Publication.published_at.desc(), Publication.id)
+                .order_by(TranslationWorkflow.first_published_at.desc(), Publication.id)
                 .limit(limit)
                 .offset(offset)
             )
@@ -412,10 +439,15 @@ class PublicPublicationService:
                     select(LiveMedia, MediaAsset)
                     .join(MediaAsset, MediaAsset.id == LiveMedia.media_id)
                     .join(Publication, Publication.id == LiveMedia.publication_id)
+                    .join(
+                        LiveTranslation,
+                        (LiveTranslation.publication_id == LiveMedia.publication_id)
+                        & (LiveTranslation.language == LiveMedia.language),
+                    )
                     .where(
                         LiveMedia.publication_id.in_([item.id for item in items]),
                         LiveMedia.language == language,
-                        LiveMedia.version == Publication.published_version,
+                        LiveMedia.version == LiveTranslation.version,
                         MediaAsset.status == "active",
                     )
                     .order_by(
@@ -492,7 +524,7 @@ class PublicPublicationService:
                 .join(Publication, Publication.id == LiveTranslation.publication_id)
                 .where(
                     LiveTranslation.publication_id == response.id,
-                    LiveTranslation.version == Publication.published_version,
+                    Publication.published_at.is_not(None),
                 )
             )
             response.available_languages = dict(localized.all())
@@ -500,10 +532,15 @@ class PublicPublicationService:
                 select(LiveMedia, MediaAsset)
                 .join(MediaAsset, MediaAsset.id == LiveMedia.media_id)
                 .join(Publication, Publication.id == LiveMedia.publication_id)
+                .join(
+                    LiveTranslation,
+                    (LiveTranslation.publication_id == LiveMedia.publication_id)
+                    & (LiveTranslation.language == LiveMedia.language),
+                )
                 .where(
                     LiveMedia.publication_id == response.id,
                     LiveMedia.language == language,
-                    LiveMedia.version == Publication.published_version,
+                    LiveMedia.version == LiveTranslation.version,
                     MediaAsset.status == "active",
                 )
                 .order_by(LiveMedia.position)

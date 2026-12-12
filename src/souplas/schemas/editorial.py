@@ -60,7 +60,7 @@ EditorialRubric = Literal[
     "faits-marquants",
 ]
 PublicationStatus = Literal[
-    "draft", "submitted", "changes_requested", "approved", "published", "withdrawn"
+    "draft", "submitted", "changes_requested", "rejected", "approved", "published", "withdrawn"
 ]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Excerpt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -178,12 +178,28 @@ class PublicationRestore(VersionInput):
 
 
 class PublicationReview(VersionInput):
-    decision: Literal["approve", "request_changes"]
+    decision: Literal["approve", "request_changes", "reject"]
+    reason: Reason | None = None
+
+
+class TranslationAssignment(VersionInput):
+    assigned_to: uuid.UUID
+    source_version: int = Field(ge=1)
+    instructions: str | None = Field(default=None, max_length=2000)
+    due_at: datetime | None = None
+
+
+class TranslationReview(VersionInput):
+    decision: Literal["approve", "request_changes", "reject"]
     reason: Reason | None = None
 
 
 class PublicationAction(VersionInput):
     reason: Reason
+
+
+class DirectPublish(PublicationAction):
+    confirm_exception: Literal[True]
 
 
 class EditorialResponse(BaseModel):
@@ -228,6 +244,29 @@ class TranslationResponse(EditorialResponse):
     updated_at: datetime
 
 
+class TranslationWorkflowResponse(EditorialResponse):
+    language: Language
+    status: PublicationStatus
+    assigned_to: uuid.UUID | None = None
+    source_version: int | None = None
+    instructions: str | None = None
+    due_at: datetime | None = None
+    submitted_by: uuid.UUID | None = None
+    approved_by: uuid.UUID | None = None
+    approved_version: int | None = None
+    published_version: int | None = None
+    first_published_at: datetime | None = None
+    published_at: datetime | None = None
+
+
+class AssignedTranslationResponse(EditorialResponse):
+    publication_id: uuid.UUID
+    version: int
+    translation: TranslationResponse
+    reference: TranslationResponse
+    workflow: TranslationWorkflowResponse
+
+
 class PublicationSummary(EditorialResponse):
     id: uuid.UUID
     title: str
@@ -256,6 +295,7 @@ class PublicationSummary(EditorialResponse):
 
 class PublicationResponse(PublicationSummary):
     translations: list[TranslationResponse]
+    translation_workflows: list[TranslationWorkflowResponse] = Field(default_factory=list)
     media: list[AttachedMedia] = Field(default_factory=list)
 
 
@@ -272,6 +312,15 @@ class EventResponse(EditorialResponse):
     action: str
     details: dict[str, Any]
     occurred_at: datetime
+
+
+class EditorialNotification(BaseModel):
+    publication_id: uuid.UUID
+    version: int
+    action: str
+    language: Language | None = None
+    occurred_at: datetime
+    reason: str | None = None
 
 
 class PublicPublicationSummary(BaseModel):

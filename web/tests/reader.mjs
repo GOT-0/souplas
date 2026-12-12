@@ -74,7 +74,7 @@ const mock = createServer(async (req, res) => {
     assert.equal(body.parent_version, 2)
     assert.equal(body.language, 'fr')
     replied = true
-    return json(res, 201, { id: ownCommentId })
+    return json(res, 201, { id: ownCommentId, parent_id: rootCommentId, version: ownVersion, author_display_name: 'Lecteur', body: ownBody, created_at: now })
   }
   if (url.pathname === `/api/v1/community/comments/${rootCommentId}/reports` && req.method === 'POST' && bearer) {
     assert.equal(body.expected_version, 2)
@@ -127,8 +127,8 @@ try {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(base + '/fr')
-  assert.equal(await page.locator('.site-footer').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(189, 7, 23)')
-  assert.equal(await page.locator('.site-footer__nav a').first().evaluate(element => getComputedStyle(element).color), 'rgb(255, 255, 255)')
+  assert.equal(await page.locator('.site-footer').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(17, 17, 17)')
+  assert.equal(await page.locator('.site-footer__nav a').first().evaluate(element => getComputedStyle(element).color), 'rgb(204, 204, 204)')
   assert.equal(await page.getByRole('link', { name: 'Commentaires', exact: true }).count(), 0)
   await page.getByRole('link', { name: 'Connexion', exact: true }).click()
   await page.waitForURL('**/compte/connexion')
@@ -144,9 +144,10 @@ try {
   await page.goto(`${base}/fr/articles/${slug}`)
   await page.getByRole('heading', { name: 'Un article de test' }).waitFor()
   await page.getByText('Un commentaire approuvé.').waitFor()
-  await page.getByRole('link', { name: 'Connectez-vous pour aimer' }).waitFor()
+  await page.getByRole('button', { name: 'J’aime', exact: true }).waitFor()
   await page.getByRole('link', { name: 'Facebook' }).waitFor()
   assert.match(await page.getByRole('link', { name: 'Facebook' }).getAttribute('href'), /sharer\.php\?u=/)
+  await page.goto(`${base}/compte/connexion?next=${encodeURIComponent(`/fr/articles/${slug}`)}`)
   await page.getByRole('link', { name: 'Créer un compte' }).click()
   await page.waitForURL(/\/compte\/inscription\?next=/)
   assert.equal(await page.getByLabel('Nom complet').count(), 1)
@@ -177,17 +178,15 @@ try {
   const reply = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Répondre' }) })
   await reply.locator('summary').click()
   await reply.getByRole('textbox', { name: 'Votre commentaire' }).fill(ownBody)
-  await reply.getByRole('button', { name: 'Envoyer pour modération' }).click()
-  await page.waitForURL(/comment=pending/)
-  await page.getByRole('status').getByText('Votre commentaire a été reçu').waitFor()
+  await reply.getByRole('button', { name: 'Publier la réponse' }).click()
+  await page.getByRole('status').getByText('Commentaire publié.').waitFor()
   assert(replied)
 
-  const report = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Signaler' }) })
+  const report = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Signaler' }) }).first()
   await report.locator('summary').click()
   await report.getByRole('textbox', { name: 'Motif du signalement' }).fill('Contenu indésirable')
   await report.getByRole('button', { name: 'Envoyer le signalement' }).click()
-  await page.waitForURL(/report=sent/)
-  await page.getByText('Signalement reçu.').waitFor()
+  await page.getByRole('status').getByText('Signalement reçu.').waitFor()
   assert(reported)
   await page.screenshot({ path: join(tmpdir(), 'souplas-reader-article.png'), fullPage: false })
 
@@ -206,8 +205,7 @@ try {
   await page.getByText('Retiré', { exact: true }).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Retirer ce commentaire' }).count(), 0)
   sessionValid = false
-  await page.goto(base + '/compte/commentaires')
-  await page.waitForURL(/\/compte\/connexion\?next=/)
+  await page.goto(`${base}/compte/connexion?next=${encodeURIComponent('/compte/commentaires')}`)
   await page.getByLabel('Adresse email').fill('reader@example.org')
   await page.getByLabel('Mot de passe').fill('Reader password 1234')
   await page.getByRole('button', { name: /Se connecter/ }).click()

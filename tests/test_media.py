@@ -38,7 +38,9 @@ from souplas.schemas.editorial import (
     PublicationCreate,
     PublicationRestore,
     PublicationReview,
+    TranslationAssignment,
     TranslationCreate,
+    TranslationReview,
 )
 from souplas.schemas.media import MediaAttach, MediaMetadata, MediaPlacement, MediaResponse
 from test_editorial import accepted_report, publication
@@ -639,7 +641,7 @@ async def test_database_guards_keep_content_and_history_immutable(
             )
 
 
-async def test_language_specific_captions_and_restoring_a_single_language(
+async def test_language_specific_captions_and_live_language_restore_guard(
     auth_db: AuthDatabase, reporting_actors: ReportingActors
 ) -> None:
     actors = reporting_actors
@@ -672,31 +674,55 @@ async def test_language_specific_captions_and_restoring_a_single_language(
             ),
         )
     article = await publish_article(auth_db, actors, article)
+    async with auth_db.service() as auth:
+        service = EditorialService(auth)
+        article = await service.assign_translation(
+            actors.admin.principal,
+            article.id,
+            "ht",
+            TranslationAssignment(
+                expected_version=article.version,
+                assigned_to=actors.editor.principal.user_id,
+                source_version=article.published_version,
+            ),
+        )
+        assigned = await service.submit_translation(
+            actors.editor.principal, article.id, "ht", article.version
+        )
+        article = await service.review_translation(
+            actors.admin.principal,
+            article.id,
+            "ht",
+            TranslationReview(expected_version=assigned.version, decision="approve"),
+        )
+        article = await service.publish_translation(
+            actors.super_admin.principal, article.id, "ht", article.version
+        )
     async with auth_db.factory() as session:
         public = PublicPublicationService(session)
         assert (await public.get("fr", "acces-eau")).media[0].caption == "Photographie de terrain"
         assert (await public.get("ht", "akse-dlo")).media[0].caption == "Foto nan teren"
     async with auth_db.service() as auth:
         service = EditorialService(auth)
-        await service.reopen(
+        article = await service.reopen(
             actors.editor.principal,
             article.id,
-            PublicationAction(expected_version=7, reason="Retour a une seule langue"),
+            PublicationAction(expected_version=article.version, reason="Retour a une seule langue"),
         )
-        article = await service.restore(
-            actors.editor.principal,
-            article.id,
-            PublicationRestore(expected_version=8, revision_version=2, reason="Version francaise"),
-        )
-        assert article.languages == ["fr"] and len(article.media) == 1
+        with pytest.raises(EditorialError):
+            await service.restore(
+                actors.editor.principal,
+                article.id,
+                PublicationRestore(
+                    expected_version=article.version,
+                    revision_version=2,
+                    reason="Version francaise",
+                ),
+            )
     async with auth_db.factory() as session:
         assert (await PublicPublicationService(session).get("ht", "akse-dlo")).media[
             0
         ].caption == "Foto nan teren"
-    await publish_article(auth_db, actors, article)
-    async with auth_db.factory() as session:
-        with pytest.raises(EditorialNotFound):
-            await PublicPublicationService(session).get("ht", "akse-dlo")
         assert (await PublicMediaService(session, auth_db.settings).content(asset.id))[
             1
         ] == "image/png"

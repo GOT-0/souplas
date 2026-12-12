@@ -126,7 +126,7 @@ class Publication(TimestampMixin, Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint(
-            "status IN ('draft', 'submitted', 'changes_requested', "
+            "status IN ('draft', 'submitted', 'changes_requested', 'rejected', "
             "'approved', 'published', 'withdrawn')",
             name="status",
         ),
@@ -202,6 +202,63 @@ class PublicationTranslation(TimestampMixin, Base):
     )
 
 
+class TranslationWorkflow(Base):
+    __tablename__ = "editorial_translation_workflows"
+
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("editorial_publications.id", ondelete="RESTRICT"), primary_key=True
+    )
+    language: Mapped[str] = mapped_column(String(5), primary_key=True)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    source_version: Mapped[int | None] = mapped_column()
+    instructions: Mapped[str | None] = mapped_column(Text())
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submitted_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    approved_version: Mapped[int | None] = mapped_column()
+    published_version: Mapped[int | None] = mapped_column()
+    first_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("language IN ('fr', 'ht', 'en')", name="language"),
+        CheckConstraint(
+            "status IN ('draft', 'submitted', 'changes_requested', 'rejected', 'approved', "
+            "'published', 'withdrawn')",
+            name="status",
+        ),
+        ForeignKeyConstraint(
+            ["publication_id", "source_version"],
+            ["editorial_revisions.publication_id", "editorial_revisions.version"],
+            name="fk_translation_workflow_source_revision",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["publication_id", "approved_version"],
+            ["editorial_revisions.publication_id", "editorial_revisions.version"],
+            name="fk_translation_workflow_approved_revision",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["publication_id", "published_version"],
+            ["editorial_revisions.publication_id", "editorial_revisions.version"],
+            name="fk_translation_workflow_published_revision",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "(published_version IS NULL) = (published_at IS NULL)", name="release_pair"
+        ),
+        Index("ix_editorial_translation_assignee", "assigned_to", "status"),
+    )
+
+
 class PublicationRevision(Base):
     __tablename__ = "editorial_revisions"
 
@@ -247,8 +304,12 @@ class PublicationEvent(Base):
         UniqueConstraint("publication_id", "version", name="uq_editorial_events_version"),
         CheckConstraint(
             "action IN ('publication.created', 'taxonomy.updated', 'translation.added', "
-            "'translation.updated', 'publication.restored', 'publication.submitted', "
-            "'publication.approved', 'publication.changes_requested', 'publication.published', "
+            "'translation.updated', 'translation.assigned', 'translation.submitted', "
+            "'translation.approved', 'translation.changes_requested', 'translation.rejected', "
+            "'translation.published', 'translation.reopened', "
+            "'translation.withdrawn', 'publication.restored', 'publication.submitted', "
+            "'publication.approved', 'publication.changes_requested', 'publication.rejected', "
+            "'publication.published', "
             "'publication.reopened', 'publication.withdrawn', 'media.attached', "
             "'media.updated', 'media.detached')",
             name="action",

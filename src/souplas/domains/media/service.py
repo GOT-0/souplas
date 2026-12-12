@@ -15,7 +15,7 @@ from souplas.domains.identity.rbac import get_permissions
 from souplas.domains.media.errors import MediaError, MediaNotFound, MediaTooLarge
 from souplas.domains.media.storage import LocalMediaStorage, prepare_image
 from souplas.models.advertising import Advertisement
-from souplas.models.editorial import Publication
+from souplas.models.editorial import LiveTranslation, Publication
 from souplas.models.identity import User
 from souplas.models.media import LiveMedia, MediaAsset, MediaEvent, PublicationMedia
 from souplas.schemas.editorial import PublicationAction
@@ -188,7 +188,9 @@ class PublicMediaService:
                         exists().where(
                             LiveMedia.media_id == MediaAsset.id,
                             LiveMedia.publication_id == Publication.id,
-                            LiveMedia.version == Publication.published_version,
+                            LiveTranslation.publication_id == Publication.id,
+                            LiveTranslation.language == LiveMedia.language,
+                            LiveMedia.version == LiveTranslation.version,
                             Publication.published_at.is_not(None),
                         ),
                         exists().where(

@@ -56,10 +56,16 @@ export async function workspaceAction(data: FormData): Promise<void> {
     } else if (kind === 'taxonomy-save') {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       await actionApi(`/editorial/publications/${publicationId}/taxonomy`, json('PUT', { expected_version: version(data), geographic_scope: choose(value(data, 'geographic_scope'), ['regional', 'national', 'international']), category: value(data, 'category'), country_code: value(data, 'country_code') || null, department_code: value(data, 'department_code') || null, locality: value(data, 'locality') || null, topics: data.getAll('topics').map(String) }))
-    } else if (['publication-submit', 'publication-approve', 'publication-changes', 'publication-publish'].includes(kind)) {
+    } else if (kind === 'publication-direct-publish') {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      if (value(data, 'confirmation') !== 'yes' || !value(data, 'reason')) throw new Error('Confirmez la publication directe et indiquez un motif.')
+      await actionApi(`/editorial/publications/${publicationId}/direct-publish`, json('POST', {
+        expected_version: version(data), reason: value(data, 'reason'), confirm_exception: true,
+      }))
+    } else if (['publication-submit', 'publication-approve', 'publication-changes', 'publication-reject', 'publication-publish'].includes(kind)) {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       const endpoint = kind === 'publication-submit' ? 'submit' : kind === 'publication-publish' ? 'publish' : 'review'
-      const payload = endpoint === 'review' ? { expected_version: version(data), decision: kind === 'publication-approve' ? 'approve' : 'request_changes', reason: value(data, 'reason') || null } : { expected_version: version(data) }
+      const payload = endpoint === 'review' ? { expected_version: version(data), decision: kind === 'publication-approve' ? 'approve' : kind === 'publication-reject' ? 'reject' : 'request_changes', reason: value(data, 'reason') || null } : { expected_version: version(data) }
       await actionApi(`/editorial/publications/${publicationId}/${endpoint}`, json('POST', payload))
     } else if (['withdrawal-request', 'withdrawal-accept', 'withdrawal-refuse', 'publication-withdraw'].includes(kind)) {
       const publicationId = id(data, 'id')
@@ -115,6 +121,40 @@ export async function workspaceAction(data: FormData): Promise<void> {
       const reason = value(data, 'reason')
       if (!Number.isInteger(revisionVersion) || revisionVersion < 1 || !reason) throw new Error('Renseignez la révision et le motif.')
       await actionApi(`/editorial/publications/${publicationId}/restore`, json('POST', { expected_version: version(data), revision_version: revisionVersion, reason }))
+    } else if (['translation-assign', 'translation-review-approve', 'translation-review-changes', 'translation-review-reject', 'translation-reopen', 'translation-publish', 'translation-withdraw'].includes(kind)) {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      const language = choose(value(data, 'language'), ['fr', 'ht', 'en'])
+      const endpoint = `/editorial/publications/${publicationId}/translations/${language}`
+      if (kind === 'translation-assign') {
+        const sourceVersion = Number(value(data, 'source_version'))
+        if (!Number.isInteger(sourceVersion) || sourceVersion < 1) throw new Error('Choisissez une version source approuvée.')
+        await actionApi(`${endpoint}/assign`, json('POST', {
+          expected_version: version(data), assigned_to: id(data, 'assigned_to'), source_version: sourceVersion,
+          instructions: value(data, 'instructions') || null,
+          due_at: value(data, 'due_at') ? `${value(data, 'due_at')}T23:59:59Z` : null,
+        }))
+      } else if (kind.startsWith('translation-review-')) {
+        await actionApi(`${endpoint}/review`, json('POST', { expected_version: version(data), decision: kind.endsWith('approve') ? 'approve' : kind.endsWith('reject') ? 'reject' : 'request_changes', reason: value(data, 'reason') || null }))
+      } else if (kind === 'translation-reopen') {
+        if (!value(data, 'reason')) throw new Error('Indiquez un motif de réouverture.')
+        await actionApi(`${endpoint}/reopen`, json('POST', { expected_version: version(data), reason: value(data, 'reason') }))
+      } else if (kind === 'translation-publish') {
+        if (value(data, 'confirmation') !== 'yes') throw new Error('Confirmez la mise en ligne de cette langue.')
+        await actionApi(`${endpoint}/publish`, json('POST', { expected_version: version(data) }))
+      } else {
+        if (value(data, 'confirmation') !== 'yes' || !value(data, 'reason')) throw new Error('Confirmez le retrait et indiquez un motif.')
+        await actionApi(`${endpoint}/withdraw`, json('POST', { expected_version: version(data), reason: value(data, 'reason') }))
+      }
+    } else if (kind === 'translation-assigned-save' || kind === 'translation-assigned-submit') {
+      const publicationId = id(data, 'id')
+      const language = choose(value(data, 'language'), ['fr', 'ht', 'en'])
+      target = `/redaction/traductions/${publicationId}/${language}`
+      const endpoint = `/editorial/assigned-translations/${publicationId}/${language}`
+      if (kind === 'translation-assigned-save') {
+        await actionApi(endpoint, json('PUT', { expected_version: version(data), ...body(data, ['slug', 'title', 'excerpt', 'body']), reason: value(data, 'reason') || null }))
+      } else {
+        await actionApi(`${endpoint}/submit`, json('POST', { expected_version: version(data) }))
+      }
     } else if (kind === 'translation-add' || kind === 'translation-save') {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       const language = choose(value(data, 'language'), ['fr', 'ht', 'en'])
@@ -138,7 +178,7 @@ export async function workspaceAction(data: FormData): Promise<void> {
     } else if (kind === 'role-assign' || kind === 'role-revoke') {
       target = '/redaction/equipe'
       const userId = id(data, 'user_id')
-      const roleCode = choose(value(data, 'role_code'), ['reader', 'reporter', 'editor', 'admin', 'super_admin'])
+      const roleCode = choose(value(data, 'role_code'), ['reader', 'reporter', 'translator', 'editor', 'admin', 'super_admin'])
       await actionApi(`/identity/users/${userId}/roles${kind === 'role-revoke' ? '/revoke' : ''}`, json('POST', { role_code: roleCode }))
     } else if (kind === 'user-activate') {
       target = '/redaction/equipe'

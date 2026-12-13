@@ -159,6 +159,11 @@ class TaxonomyUpdate(TaxonomyInput, VersionInput):
     category: EditorialCategory
 
 
+class SignatureUpdate(VersionInput):
+    signature: Title
+    reason: Reason
+
+
 class TranslationCreate(TranslationContent, VersionInput):
     language: Language
     reason: Reason | None = None
@@ -257,6 +262,7 @@ class TranslationWorkflowResponse(EditorialResponse):
     published_version: int | None = None
     first_published_at: datetime | None = None
     published_at: datetime | None = None
+    public_updated_at: datetime | None = None
 
 
 class AssignedTranslationResponse(EditorialResponse):
@@ -274,6 +280,8 @@ class PublicationSummary(EditorialResponse):
     source_report_version: int | None
     created_by: uuid.UUID
     original_language: Language
+    signature: str | None = None
+    first_published_at: datetime | None = None
     geographic_scope: GeographicScope | None = None
     category: EditorialCategory | None = None
     topics: list[EditorialTopic] = Field(default_factory=list)
@@ -297,6 +305,8 @@ class PublicationResponse(PublicationSummary):
     translations: list[TranslationResponse]
     translation_workflows: list[TranslationWorkflowResponse] = Field(default_factory=list)
     media: list[AttachedMedia] = Field(default_factory=list)
+    editor_display_name: str | None = None
+    reporter_display_name: str | None = None
 
 
 class RevisionResponse(EditorialResponse):
@@ -337,6 +347,9 @@ class PublicPublicationSummary(BaseModel):
     locality: str | None = None
     continent: str | None = None
     published_at: datetime
+    author_display_name: str | None = None
+    public_updated_at: datetime | None = None
+    publication_date_is_estimated: bool = False
 
 
 class PublicPublicationCard(PublicPublicationSummary):

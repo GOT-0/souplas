@@ -10,6 +10,9 @@ export type PublicationSummary = {
   title: string
   excerpt: string
   published_at: string
+  author_display_name?: string | null
+  public_updated_at?: string | null
+  publication_date_is_estimated?: boolean
   geographic_scope?: GeographicScope | null
   category?: EditorialCategory | null
   topics?: EditorialTopic[]

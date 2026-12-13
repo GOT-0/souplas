@@ -222,6 +222,7 @@ async def test_assigned_translation_has_independent_release_and_withdrawal(
         public = PublicPublicationService(session)
         assert (await public.get("fr", "acces-eau")).body == "Article redige"
         assert (await public.get("en", "water-access")).body == "Translated body"
+        assert (await public.get("en", "water-access")).public_updated_at is None
     async with auth_db.service() as auth:
         service = EditorialService(auth)
         article = await service.reopen(
@@ -252,6 +253,8 @@ async def test_assigned_translation_has_independent_release_and_withdrawal(
         public = PublicPublicationService(session)
         assert (await public.get("fr", "acces-eau")).body == "Texte français corrigé"
         assert (await public.get("en", "water-access")).body == "Translated body"
+        assert (await public.get("fr", "acces-eau")).public_updated_at is not None
+        assert (await public.get("en", "water-access")).public_updated_at is None
     async with auth_db.service() as auth:
         service = EditorialService(auth)
         await service.withdraw_translation(

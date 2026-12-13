@@ -372,6 +372,51 @@ afficher les articles et la une.
 
 ## Verification
 
+### Signature éditoriale et dates publiques (0028)
+
+La migration `0028_signatures_public_dates` ajoute une signature à la publication
+de travail et à chaque version linguistique publique. Pour un nouvel article
+direct, le service propose le nom du rédacteur ; depuis un rapport accepté, il
+reprend celui du reporter. La fiche distingue ces deux personnes et permet de
+choisir une signature publique avec un motif. Le droit `publications.write`, la
+portée de l'article et son état modifiable restent obligatoires. L'API est
+`PUT /api/v1/editorial/publications/{id}/signature`, avec `expected_version`,
+`signature` et `reason`.
+
+Un changement crée une révision et l'événement `publication.signature_updated`.
+La personne qui change la signature devient contributrice pour les contrôles
+d'indépendance de relecture. Une sauvegarde de signature identique ne crée pas de
+révision. Une restauration remet la signature de l'instantané, avec `null` pour
+les anciens instantanés sans signature. Le nom choisi est figé dans la projection
+publique approuvée ; renommer un profil ne modifie plus les signatures en ligne.
+Le détail, la recherche, les cartes et la une utilisent tous
+`author_display_name`. Une signature historique absente est signalée comme non
+renseignée, sans être déduite du nom actuel d'un profil.
+
+`first_published_at` conserve la première mise en ligne de l'article et de chaque
+langue après retrait et republication. Chaque langue garde aussi
+`public_updated_at` et une empreinte du contenu visible : texte, signature,
+classement et médias. Une nouvelle publication ne modifie `public_updated_at`
+que si ce contenu diffère de sa précédente version publique. Les corrections
+privées, réactions, validations, épinglages et republications identiques ne
+changent pas cette date. Publier une correction française ne modifie pas les
+dates d'une traduction anglaise restée en ligne.
+
+La migration rejoue uniquement les événements de mise en ligne et les révisions
+approuvées conservées pour reconstruire ces dates. Elle ne crée aucune ligne
+publique. Un test de migration isolé vérifie les articles multilingues en
+correction, retirés et en brouillon, ainsi que l'absence de nouvelle publication.
+La lecture affiche « Publié le » avec date et heure, et « Mis à jour le » après
+un changement public. Les instants sont stockés en UTC et affichés dans
+`America/Port-au-Prince`, en français, créole ou anglais. Une date initiale
+indéterminée est signalée par `publication_date_is_estimated`. La localité de
+l'instantané publié est visible sous le résumé lorsqu'elle est renseignée.
+
+Les tests ciblés de `test_editorial_signature_dates.py`, le contrôle de schéma
+Alembic et les scénarios web `test:workspace` et `test:smoke` vérifient ce lot.
+La migration refuse un retour arrière qui supprimerait les signatures et dates :
+suivre la sauvegarde et la restauration contrôlée de `DEPLOIEMENT_VPS.md`.
+
 ### Filtres publics
 
 Les pages Articles, Actualités et Rubriques partagent le même formulaire et le

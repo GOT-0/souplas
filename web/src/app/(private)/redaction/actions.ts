@@ -56,6 +56,9 @@ export async function workspaceAction(data: FormData): Promise<void> {
     } else if (kind === 'taxonomy-save') {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       await actionApi(`/editorial/publications/${publicationId}/taxonomy`, json('PUT', { expected_version: version(data), geographic_scope: choose(value(data, 'geographic_scope'), ['regional', 'national', 'international']), category: value(data, 'category'), country_code: value(data, 'country_code') || null, department_code: value(data, 'department_code') || null, locality: value(data, 'locality') || null, topics: data.getAll('topics').map(String) }))
+    } else if (kind === 'publication-signature') {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      await actionApi(`/editorial/publications/${publicationId}/signature`, json('PUT', { expected_version: version(data), signature: value(data, 'signature'), reason: value(data, 'reason') }))
     } else if (kind === 'publication-direct-publish') {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
       if (value(data, 'confirmation') !== 'yes' || !value(data, 'reason')) throw new Error('Confirmez la publication directe et indiquez un motif.')

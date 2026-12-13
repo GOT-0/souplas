@@ -68,6 +68,8 @@ class Publication(TimestampMixin, Base):
     source_report_version: Mapped[int | None] = mapped_column()
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     original_language: Mapped[str] = mapped_column(String(5))
+    signature: Mapped[str | None] = mapped_column(String(200))
+    first_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     geographic_scope: Mapped[str | None] = mapped_column(String(15))
     category: Mapped[str | None] = mapped_column(String(40))
     country_code: Mapped[str | None] = mapped_column(
@@ -226,6 +228,8 @@ class TranslationWorkflow(Base):
     published_version: Mapped[int | None] = mapped_column()
     first_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    public_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    content_fingerprint: Mapped[str | None] = mapped_column(String(64))
 
     __table_args__ = (
         CheckConstraint("language IN ('fr', 'ht', 'en')", name="language"),
@@ -303,7 +307,8 @@ class PublicationEvent(Base):
         ),
         UniqueConstraint("publication_id", "version", name="uq_editorial_events_version"),
         CheckConstraint(
-            "action IN ('publication.created', 'taxonomy.updated', 'translation.added', "
+            "action IN ('publication.signature_updated', 'publication.created', "
+            "'taxonomy.updated', 'translation.added', "
             "'translation.updated', 'translation.assigned', 'translation.submitted', "
             "'translation.approved', 'translation.changes_requested', 'translation.rejected', "
             "'translation.published', 'translation.reopened', "
@@ -386,6 +391,7 @@ class LiveTranslation(Base):
     title: Mapped[str] = mapped_column(String(200))
     excerpt: Mapped[str] = mapped_column(Text())
     body: Mapped[str] = mapped_column(Text())
+    signature: Mapped[str | None] = mapped_column(String(200))
 
     __table_args__ = (
         ForeignKeyConstraint(

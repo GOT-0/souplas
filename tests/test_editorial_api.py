@@ -663,6 +663,9 @@ async def test_http_workflow_and_public_multilingual_content(
         "locality",
         "continent",
         "available_languages",
+        "author_display_name",
+        "public_updated_at",
+        "publication_date_is_estimated",
     }
     assert french.json()["available_languages"] == {"fr": "acces-eau", "ht": "akse-dlo"}
     assert (await client.get(public_path + "/en/acces-eau")).status_code == 404

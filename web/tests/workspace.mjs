@@ -136,6 +136,9 @@ const mock = createServer(async (req, res) => {
       assert.equal(body.geographic_scope, 'national')
       assert.equal(body.category, 'education')
       Object.assign(article, { geographic_scope: 'national', category: 'education', country_code: 'HT' })
+    } else if (action === '/signature' && req.method === 'PUT') {
+      assert.equal(body.reason, 'Choix de signature pour le test')
+      article.signature = body.signature
     } else if (action === '/submit' && req.method === 'POST') {
       article.status = 'submitted'
       article.submitted_by = editorId
@@ -341,6 +344,12 @@ try {
   await translation.getByLabel('Article', { exact: true }).fill('Kou yo ap rekòmanse lendi maten.')
   await translation.getByRole('button', { name: 'Enregistrer cette version' }).click()
   await publishingPage.getByText('Version 4 · HT', { exact: true }).waitFor()
+  await publishingPage.getByLabel('Signature publique').fill('Rédaction SouPlas')
+  await publishingPage.getByLabel('Motif du changement', { exact: true }).fill('Choix de signature pour le test')
+  await publishingPage.getByRole('button', { name: 'Enregistrer la signature' }).click()
+  await publishingPage.getByText('Version 5 · HT', { exact: true }).waitFor()
+  assert.equal(await publishingPage.getByLabel('Signature publique').inputValue(), 'Rédaction SouPlas')
+  assert.equal(article.signature, 'Rédaction SouPlas')
   await submitArticle.click()
   await publishingPage.getByRole('heading', { name: 'Validation indépendante' }).waitFor()
   assert.equal(article.status, 'submitted')

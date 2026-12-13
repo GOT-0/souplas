@@ -1,8 +1,9 @@
 import unicodedata
 import uuid
-from datetime import date, datetime
+from datetime import date
+from typing import Any
 
-from sqlalchemy import Integer, Select, cast, func, or_, select, text
+from sqlalchemy import Select, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
@@ -15,13 +16,10 @@ from souplas.models.editorial import (
     HomepageSelection,
     LiveTranslation,
     Publication,
-    PublicationEvent,
     PublicationRevision,
     TranslationWorkflow,
 )
-from souplas.models.identity import UserProfile
 from souplas.models.media import LiveMedia, MediaAsset
-from souplas.models.reporting import Report
 from souplas.schemas.editorial import (
     EditorialCategory,
     EditorialRubric,
@@ -91,26 +89,6 @@ class PublicPublicationService:
         async with self.session.begin():
             selection = await self.session.get(HomepageSelection, 1)
             ids = selection.publication_ids if selection else []
-            first_release = (
-                select(
-                    PublicationEvent.publication_id.label("publication_id"),
-                    func.min(PublicationEvent.occurred_at).label("first_at"),
-                )
-                .join(
-                    PublicationRevision,
-                    (PublicationRevision.publication_id == PublicationEvent.publication_id)
-                    & (
-                        PublicationRevision.version
-                        == cast(PublicationEvent.details["approved_version"].astext, Integer)
-                    ),
-                )
-                .where(
-                    PublicationEvent.action == "publication.published",
-                    PublicationRevision.snapshot["translations"].contains([{"language": language}]),
-                )
-                .group_by(PublicationEvent.publication_id)
-                .subquery()
-            )
             query = (
                 self._query()
                 .with_only_columns(
@@ -119,8 +97,12 @@ class PublicPublicationService:
                     LiveTranslation.slug,
                     LiveTranslation.title,
                     LiveTranslation.excerpt,
+                    LiveTranslation.signature.label("author_display_name"),
+                    TranslationWorkflow.public_updated_at,
+                    TranslationWorkflow.first_published_at.is_(None).label(
+                        "publication_date_is_estimated"
+                    ),
                     func.coalesce(
-                        first_release.c.first_at,
                         TranslationWorkflow.first_published_at,
                         Publication.published_at,
                     ).label("published_at"),
@@ -139,7 +121,6 @@ class PublicPublicationService:
                     PublicationRevision.snapshot["locality"].astext.label("locality"),
                     Country.continent.label("continent"),
                 )
-                .outerjoin(first_release, first_release.c.publication_id == Publication.id)
                 .where(LiveTranslation.language == language)
             )
             selected = []
@@ -156,7 +137,6 @@ class PublicPublicationService:
                 rows = await self.session.execute(
                     query.order_by(
                         func.coalesce(
-                            first_release.c.first_at,
                             TranslationWorkflow.first_published_at,
                             Publication.published_at,
                         ).desc(),
@@ -222,7 +202,7 @@ class PublicPublicationService:
             return [dict(row) for row in rows.mappings()]
 
     @staticmethod
-    def _query() -> Select[tuple[uuid.UUID, str, str, str, str, str, datetime | None]]:
+    def _query() -> Select[*tuple[Any, ...]]:
         return (
             select(
                 Publication.id,
@@ -230,6 +210,11 @@ class PublicPublicationService:
                 LiveTranslation.slug,
                 LiveTranslation.title,
                 LiveTranslation.excerpt,
+                LiveTranslation.signature.label("author_display_name"),
+                TranslationWorkflow.public_updated_at,
+                TranslationWorkflow.first_published_at.is_(None).label(
+                    "publication_date_is_estimated"
+                ),
                 LiveTranslation.body,
                 func.coalesce(
                     TranslationWorkflow.first_published_at, Publication.published_at
@@ -259,7 +244,7 @@ class PublicPublicationService:
             .join(
                 PublicationRevision,
                 (PublicationRevision.publication_id == Publication.id)
-                & (PublicationRevision.version == Publication.published_version),
+                & (PublicationRevision.version == LiveTranslation.version),
             )
             .outerjoin(
                 Country,
@@ -303,6 +288,11 @@ class PublicPublicationService:
                     LiveTranslation.slug,
                     LiveTranslation.title,
                     LiveTranslation.excerpt,
+                    LiveTranslation.signature.label("author_display_name"),
+                    TranslationWorkflow.public_updated_at,
+                    TranslationWorkflow.first_published_at.is_(None).label(
+                        "publication_date_is_estimated"
+                    ),
                     func.coalesce(
                         TranslationWorkflow.first_published_at, Publication.published_at
                     ).label("published_at"),
@@ -398,15 +388,7 @@ class PublicPublicationService:
                 published_from,
                 published_to,
             )
-            statement = (
-                self._query()
-                .outerjoin(Report, Report.id == Publication.source_report_id)
-                .outerjoin(
-                    UserProfile,
-                    UserProfile.user_id == func.coalesce(Report.created_by, Publication.created_by),
-                )
-                .where(LiveTranslation.language == language)
-            )
+            statement = self._query().where(LiveTranslation.language == language)
             filters = []
             if rubric is not None:
                 filters.append(PublicationRevision.snapshot["category"].astext == rubric)
@@ -446,7 +428,7 @@ class PublicPublicationService:
                     LiveTranslation.title,
                     LiveTranslation.body,
                     LiveTranslation.excerpt,
-                    UserProfile.display_name,
+                    LiveTranslation.signature,
                     PublicationRevision.snapshot["category"].astext,
                     PublicationRevision.snapshot["topics"].astext,
                 )
@@ -470,6 +452,11 @@ class PublicPublicationService:
                     LiveTranslation.slug,
                     LiveTranslation.title,
                     LiveTranslation.excerpt,
+                    LiveTranslation.signature.label("author_display_name"),
+                    TranslationWorkflow.public_updated_at,
+                    TranslationWorkflow.first_published_at.is_(None).label(
+                        "publication_date_is_estimated"
+                    ),
                     func.coalesce(
                         TranslationWorkflow.first_published_at, Publication.published_at
                     ).label("published_at"),
@@ -487,7 +474,6 @@ class PublicPublicationService:
                     PublicationRevision.snapshot["department_code"].astext.label("department_code"),
                     PublicationRevision.snapshot["locality"].astext.label("locality"),
                     Country.continent.label("continent"),
-                    UserProfile.display_name.label("author_display_name"),
                 )
                 .order_by(TranslationWorkflow.first_published_at.desc(), Publication.id)
                 .limit(limit)
@@ -553,7 +539,9 @@ class PublicPublicationService:
 
     @staticmethod
     def _normalized_field(
-        field: ColumnElement[str | None] | InstrumentedAttribute[str],
+        field: ColumnElement[str | None]
+        | InstrumentedAttribute[str]
+        | InstrumentedAttribute[str | None],
     ) -> ColumnElement[str]:
         return func.lower(
             func.translate(

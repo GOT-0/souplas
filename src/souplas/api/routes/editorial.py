@@ -22,6 +22,7 @@ from souplas.schemas.editorial import (
     PublicationStatus,
     PublicationSummary,
     RevisionResponse,
+    SignatureUpdate,
     TaxonomyUpdate,
     TranslationAssignment,
     TranslationCreate,
@@ -470,3 +471,13 @@ async def detach_media(
     principal: CurrentPrincipal,
 ) -> PublicationResponse:
     return await service.detach_media(principal, publication_id, language, media_id, body)
+
+
+@router.put("/publications/{publication_id}/signature", response_model=PublicationResponse)
+async def update_signature(
+    publication_id: uuid.UUID,
+    body: SignatureUpdate,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationResponse:
+    return await service.update_signature(principal, publication_id, body)

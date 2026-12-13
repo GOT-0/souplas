@@ -116,6 +116,9 @@ async def test_release_requires_approval_and_preserves_decision_history(
             "continent",
             "media",
             "available_languages",
+            "author_display_name",
+            "public_updated_at",
+            "publication_date_is_estimated",
         }
         assert public.available_languages == {"fr": "acces-eau"}
         assert "Notes originales" not in public.model_dump_json()

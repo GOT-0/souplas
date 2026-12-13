@@ -9,7 +9,7 @@ import { ArticleLike } from '@/components/article-like'
 import { AdvertisementPlacement } from '@/components/advertisement'
 import { ArticleViewTracker } from '@/components/analytics-tracker'
 import { getPlacements, publicApiOrigin, type PublicAdvertisement } from '@/lib/advertising'
-import { copy, formatDate, isLanguage } from '@/lib/locale'
+import { copy, formatPublicationDate, isLanguage } from '@/lib/locale'
 import { getComments, getLikeCount, getPublication, type Publication, type PublicMedia } from '@/lib/publications'
 import { ApiError, api, protectedApi, readGuestToken, readSession, type Me } from '@/lib/private-api'
 import { taxonomyLabel } from '@/lib/taxonomy'
@@ -106,9 +106,13 @@ export default async function ArticlePage({ params, searchParams }: Props) {
       <article>
         <header className="article-header">
           <nav className="article-classification" aria-label={lang === 'en' ? 'Article classification' : lang === 'ht' ? 'Klasifikasyon atik' : 'Classement de l’article'}>{article.geographic_scope ? <Link href={`/${lang}/actualites/${article.geographic_scope}`}>{scopeName}</Link> : null}{article.department_code ? <><span aria-hidden="true">/</span><Link href={`/${lang}/articles?geographic_scope=regional&department_code=${article.department_code}`}>{departmentNames[article.department_code] ?? article.department_code}</Link></> : null}{article.geographic_scope === 'international' && article.country_code ? <><span aria-hidden="true">/</span><Link href={`/${lang}/articles?geographic_scope=international&country_code=${article.country_code}`}>{countryName}</Link></> : null}{article.category ? <><span aria-hidden="true">/</span><Link href={article.category === 'vie-locale' || article.category === 'institutions' ? `/${lang}/themes/regions/${article.category}` : `/${lang}/rubriques/${article.category}`}>{taxonomyLabel(lang, article.category)}</Link></> : null}</nav>
-          <p className="article-date">{labels.published} <time dateTime={article.published_at}>{formatDate(article.published_at, lang)}</time></p>
+          <p className="article-date">{lang === 'en' ? 'Published on' : lang === 'ht' ? 'Pibliye nan dat' : 'Publié le'} <time dateTime={article.published_at}>{formatPublicationDate(article.published_at, lang)}</time></p>
+          {article.publication_date_is_estimated && <p className="article-date">{lang === 'en' ? 'The original publication date could not be confirmed.' : lang === 'ht' ? 'Nou pa ka konfime dat premye piblikasyon an.' : 'La date de première publication n’a pas pu être confirmée.'}</p>}
+          {article.public_updated_at && <p className="article-date">{lang === 'en' ? 'Updated on' : lang === 'ht' ? 'Mete ajou nan dat' : 'Mis à jour le'} <time dateTime={article.public_updated_at}>{formatPublicationDate(article.public_updated_at, lang)}</time></p>}
+          <p className="article-byline">{article.author_display_name ? `${lang === 'en' ? 'By' : lang === 'ht' ? 'Pa' : 'Par'} ${article.author_display_name}` : (lang === 'en' ? 'Editorial byline not recorded' : lang === 'ht' ? 'Siyati editoryal la pa anrejistre' : 'Signature éditoriale non renseignée')}</p>
           <h1>{article.title}</h1>
           <p className="article-deck">{article.excerpt}</p>
+          {article.locality && <p className="article-locality">{article.locality}</p>}
         </header>
         <ArticleViewTracker id={article.id} language={lang} apiOrigin={publicApiOrigin()} />
         {cover ? <MediaFigure media={cover} cover /> : null}

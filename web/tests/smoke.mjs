@@ -117,6 +117,9 @@ const mock = createServer((req, res) => {
   if (url.pathname === `/api/v1/publications/fr/${articles[0].slug}`) {
     response(res, 200, {
       ...articles[0],
+      author_display_name: 'Auteur de test',
+      public_updated_at: '2025-01-23T03:30:00Z',
+      locality: 'Quartier fictif',
       body: 'Repenser les espaces publics, c’est d’abord s’intéresser aux usages réels de la ville.\n\nDes aménagements simples peuvent améliorer la vie quotidienne.\n\nCe texte est une donnée fictive utilisée uniquement par le test navigateur.',
       media: [{
         media_id: '00000000-0000-4000-8000-000000000101', position: 0, is_cover: true,
@@ -318,6 +321,11 @@ try {
 
   await desktop.getByRole('heading', { name: articles[0].title }).getByRole('link').click()
   await desktop.waitForURL(/\/articles\//)
+  await desktop.getByText('Par Auteur de test', { exact: true }).waitFor()
+  await desktop.getByText('Quartier fictif', { exact: true }).waitFor()
+  const updatedTime = desktop.locator('time[datetime="2025-01-23T03:30:00Z"]')
+  assert.match(await updatedTime.innerText(), /22 janvier 2025/)
+  assert.match(await updatedTime.innerText(), /22:30/)
   await desktop.getByRole('heading', { name: 'Commentaires approuvés' }).waitFor()
   assert.equal(await desktop.getByRole('heading', { name: 'Commentaires approuvés' }).count(), 1)
   await desktop.getByRole('heading', { name: 'Participer à la discussion' }).waitFor()

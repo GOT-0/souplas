@@ -3,6 +3,7 @@ import unicodedata
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from itertools import count
 from typing import Any
 
@@ -19,6 +20,7 @@ from souplas.domains.editorial.errors import (
     EditorialSlugConflict,
     EditorialVersionConflict,
 )
+from souplas.domains.editorial.release_content import content_fingerprint
 from souplas.domains.identity.rbac import PermissionCode as P
 from souplas.domains.identity.rbac import PermissionDenied, get_permissions, has_permission
 from souplas.domains.media.errors import MediaError
@@ -35,7 +37,7 @@ from souplas.models.editorial import (
     TranslationWorkflow,
     WithdrawalRequest,
 )
-from souplas.models.identity import User
+from souplas.models.identity import User, UserProfile
 from souplas.models.media import LiveMedia, MediaAsset, PublicationMedia
 from souplas.models.reporting import Proposal, Report, ReportRevision, ReportStatus
 from souplas.schemas.editorial import (
@@ -52,6 +54,7 @@ from souplas.schemas.editorial import (
     PublicationStatus,
     PublicationSummary,
     RevisionResponse,
+    SignatureUpdate,
     TaxonomyUpdate,
     TranslationAssignment,
     TranslationCreate,
@@ -183,6 +186,8 @@ class EditorialService:
             source_report_version=publication.source_report_version,
             created_by=publication.created_by,
             original_language=publication.original_language,
+            signature=publication.signature,
+            first_published_at=publication.first_published_at,
             geographic_scope=publication.geographic_scope,
             category=publication.category,
             topics=publication.topics,
@@ -203,6 +208,18 @@ class EditorialService:
             published_version=publication.published_version,
             published_at=publication.published_at,
             media=await self._media(publication.id),
+            editor_display_name=await self.session.scalar(
+                select(UserProfile.display_name).where(
+                    UserProfile.user_id == publication.created_by
+                )
+            ),
+            reporter_display_name=await self.session.scalar(
+                select(UserProfile.display_name)
+                .join(Report, Report.created_by == UserProfile.user_id)
+                .where(Report.id == publication.source_report_id)
+            )
+            if publication.source_report_id
+            else None,
         )
 
     async def _media(self, publication_id: uuid.UUID) -> list[AttachedMedia]:
@@ -435,6 +452,11 @@ class EditorialService:
                 source_report_version=report.version if report else None,
                 created_by=principal.user_id,
                 original_language=data.language,
+                signature=await self.session.scalar(
+                    select(UserProfile.display_name).where(
+                        UserProfile.user_id == (report.created_by if report else principal.user_id)
+                    )
+                ),
                 geographic_scope=data.geographic_scope,
                 category=data.category,
                 topics=data.topics,
@@ -478,6 +500,36 @@ class EditorialService:
                 )
             return await self._record(
                 principal, publication, "publication.created", language=data.language
+            )
+
+    @staticmethod
+    def _mark_public_content(
+        workflow: TranslationWorkflow, approved: PublicationResponse, now: datetime
+    ) -> None:
+        fingerprint = content_fingerprint(approved.model_dump(mode="json"), workflow.language)
+        if workflow.content_fingerprint is not None and workflow.content_fingerprint != fingerprint:
+            workflow.public_updated_at = now
+        workflow.content_fingerprint = fingerprint
+
+    async def update_signature(
+        self, principal: Principal, publication_id: uuid.UUID, data: SignatureUpdate
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_WRITE):
+            publication = await self._publication(publication_id, principal=principal)
+            self._mutable(publication, data.expected_version)
+            if publication.signature == data.signature:
+                return await self._response(publication)
+            previous = publication.signature
+            publication.signature = data.signature
+            self._edited(publication)
+            publication.version += 1
+            return await self._record(
+                principal,
+                publication,
+                "publication.signature_updated",
+                previous_signature=previous,
+                signature=data.signature,
+                reason=data.reason,
             )
 
     async def update_taxonomy(
@@ -596,6 +648,8 @@ class EditorialService:
                     source_report_version=publication.source_report_version,
                     created_by=publication.created_by,
                     original_language=publication.original_language,
+                    signature=publication.signature,
+                    first_published_at=publication.first_published_at,
                     geographic_scope=publication.geographic_scope,
                     category=publication.category,
                     topics=publication.topics,
@@ -948,6 +1002,16 @@ class EditorialService:
                 translation.created_by,
                 translation.updated_by,
             )
+            signature_contributor = await self.session.scalar(
+                select(PublicationEvent.id)
+                .where(
+                    PublicationEvent.publication_id == publication_id,
+                    PublicationEvent.actor_id == principal.user_id,
+                    PublicationEvent.action == "publication.signature_updated",
+                )
+                .limit(1)
+            )
+            self_review = self_review or signature_contributor is not None
             if self_review and not await has_permission(
                 self.session, principal.user_id, P.SUPER_ADMIN_MANAGE
             ):
@@ -1062,6 +1126,7 @@ class EditorialService:
                     title=translation.title,
                     excerpt=translation.excerpt,
                     body=translation.body,
+                    signature=approved.signature,
                 )
                 .on_conflict_do_nothing()
                 .returning(LiveTranslation.id)
@@ -1086,6 +1151,7 @@ class EditorialService:
                     )
                 )
             now = self.auth.clock()
+            self._mark_public_content(workflow, approved, now)
             workflow.status = "published"
             workflow.published_version = revision.version
             workflow.first_published_at = workflow.first_published_at or now
@@ -1326,6 +1392,7 @@ class EditorialService:
                 raise EditorialNotFound()
             previous = PublicationResponse.model_validate(revision.snapshot)
             self._restore_taxonomy(publication, previous)
+            publication.signature = previous.signature
             current_slugs = {
                 item.language: item.slug for item in await self._translations(publication_id)
             }
@@ -1447,6 +1514,7 @@ class EditorialService:
                     PublicationEvent.actor_id == principal.user_id,
                     PublicationEvent.action.in_(
                         (
+                            "publication.signature_updated",
                             "publication.created",
                             "translation.added",
                             "translation.updated",
@@ -1574,6 +1642,7 @@ class EditorialService:
                         title=translation.title,
                         excerpt=translation.excerpt,
                         body=translation.body,
+                        signature=approved.signature,
                     )
                     .on_conflict_do_nothing()
                     .returning(LiveTranslation.id)
@@ -1602,6 +1671,7 @@ class EditorialService:
             publication.published_version = revision.version
             now = self.auth.clock()
             publication.published_at = now
+            publication.first_published_at = publication.first_published_at or now
             publication.version += 1
             workflows = await self.session.scalars(
                 select(TranslationWorkflow).where(
@@ -1610,6 +1680,7 @@ class EditorialService:
                 )
             )
             for workflow in workflows:
+                self._mark_public_content(workflow, approved, now)
                 workflow.status = "published"
                 workflow.published_version = revision.version
                 workflow.first_published_at = workflow.first_published_at or now

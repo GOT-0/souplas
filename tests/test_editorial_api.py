@@ -19,6 +19,43 @@ from test_editorial_workflow import released
 PREFIX = "/api/v1/editorial/publications"
 
 
+@pytest.mark.parametrize("endpoint", ["/api/v1/publications", "/api/v1/publications/search"])
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"geographic_scope": "national", "department_code": "HT-OU"},
+        {"geographic_scope": "regional", "country_code": "FR"},
+        {"geographic_scope": "international", "country_code": "HT"},
+        {"geographic_scope": "international", "department_code": "HT-OU"},
+        {"country_code": "FR", "continent": "Asia"},
+        {"country_code": "ZZ"},
+        {"published_from": "2026-12-20", "published_to": "2026-12-01"},
+    ],
+)
+async def test_public_filter_combinations_are_validated_consistently(
+    client: AsyncClient, endpoint: str, filters: dict[str, str]
+) -> None:
+    response = await client.get(endpoint, params=filters)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize("endpoint", ["/api/v1/publications", "/api/v1/publications/search"])
+async def test_public_filters_accept_compatible_geography_and_date_bounds(
+    client: AsyncClient, endpoint: str
+) -> None:
+    response = await client.get(
+        endpoint,
+        params={
+            "geographic_scope": "international",
+            "country_code": "FR",
+            "continent": "Europe",
+            "published_from": "2026-12-01",
+            "published_to": "2026-12-01",
+        },
+    )
+    assert response.status_code == 200
+
+
 async def test_assigned_translation_http_exposes_only_its_language(
     client: AsyncClient, auth_db: AuthDatabase, reporting_actors: ReportingActors
 ) -> None:

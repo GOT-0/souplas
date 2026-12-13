@@ -8,7 +8,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
 from souplas.core.config import get_settings
-from souplas.domains.editorial.errors import EditorialNotFound
+from souplas.domains.editorial.errors import EditorialInvalidFilters, EditorialNotFound
 from souplas.models.editorial import (
     Country,
     HaitiDepartment,
@@ -40,6 +40,50 @@ _ACCENT_TARGET = "aaaaaaeeeeiiiiooooouuuuyycn"
 
 
 class PublicPublicationService:
+    async def _validate_filters(
+        self,
+        scope: GeographicScope | None,
+        department: str | None,
+        country: str | None,
+        continent: str | None,
+        start: date | None,
+        end: date | None,
+    ) -> None:
+        if start is not None and end is not None and start > end:
+            raise EditorialInvalidFilters()
+        if department is not None:
+            if (
+                scope not in (None, "regional")
+                or country not in (None, "HT")
+                or continent is not None
+            ):
+                raise EditorialInvalidFilters()
+            if not await self.session.scalar(
+                select(HaitiDepartment.code).where(HaitiDepartment.code == department)
+            ):
+                raise EditorialInvalidFilters()
+        if scope in ("regional", "national") and (
+            country not in (None, "HT") or continent is not None
+        ):
+            raise EditorialInvalidFilters()
+        if continent is not None and continent not in (
+            "Africa",
+            "America",
+            "Antarctica",
+            "Asia",
+            "Europe",
+            "Oceania",
+        ):
+            raise EditorialInvalidFilters()
+        if country is not None:
+            found = await self.session.get(Country, country)
+            if (
+                found is None
+                or (scope == "international" and country == "HT")
+                or (continent is not None and found.continent != continent)
+            ):
+                raise EditorialInvalidFilters()
+
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
@@ -243,6 +287,14 @@ class PublicPublicationService:
         published_to: date | None = None,
     ) -> list[PublicPublicationSummary]:
         async with self.session.begin():
+            await self._validate_filters(
+                geographic_scope,
+                department_code,
+                country_code,
+                continent,
+                published_from,
+                published_to,
+            )
             query = (
                 self._query()
                 .with_only_columns(
@@ -338,6 +390,14 @@ class PublicPublicationService:
     ) -> PublicPublicationPage:
         normalized_query = self._normalize_query(query) if query else ""
         async with self.session.begin():
+            await self._validate_filters(
+                geographic_scope,
+                department_code,
+                country_code,
+                continent,
+                published_from,
+                published_to,
+            )
             statement = (
                 self._query()
                 .outerjoin(Report, Report.id == Publication.source_report_id)

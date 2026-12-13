@@ -8,6 +8,11 @@ class EditorialNotFound(EditorialError):
     message = "Publication, traduction ou revision introuvable."
 
 
+class EditorialInvalidFilters(EditorialError):
+    status_code = 422
+    message = "Filtres geographiques ou dates incompatibles."
+
+
 class EditorialVersionConflict(EditorialError):
     message = "La version a change. Relire la publication avant de retenter."
 

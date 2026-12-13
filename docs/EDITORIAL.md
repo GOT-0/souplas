@@ -372,6 +372,33 @@ afficher les articles et la une.
 
 ## Verification
 
+### Filtres publics
+
+Les pages Articles, Actualités et Rubriques partagent le même formulaire et le
+même nettoyage des paramètres. La route d'actualité impose son périmètre :
+régional affiche le département haïtien, national n'affiche aucun filtre
+géographique supplémentaire, international affiche continent et pays hors Haïti.
+Dans Articles et Rubriques, le choix initial couvre tous les périmètres. Un
+changement de périmètre efface les anciennes subdivisions ; un changement de
+continent efface un pays devenu incompatible. Les libellés sont disponibles en
+français, créole et anglais. Le formulaire est repliable sur mobile et le lien
+de réinitialisation conserve la rubrique ou le périmètre imposé par la route.
+
+Les anciennes URL sont redirigées vers leur forme nettoyée, en conservant les
+filtres valides et la pagination. Une date impossible est retirée ; deux bornes
+inversées sont retirées ensemble. La liste et la recherche HTTP refusent avec
+422 les dates inversées, un pays inconnu, un pays hors du continent choisi ou
+une subdivision incompatible avec le périmètre. Les appels historiques avec
+`country_code=HT` pour un périmètre national ou régional restent acceptés.
+Aucune migration ni modification des articles existants n'est nécessaire.
+
+Les tests HTTP de `test_editorial_api.py` couvrent les deux endpoints ; le
+scénario `web/tests/smoke.mjs` couvre le formulaire dépendant, les redirections,
+la réinitialisation, les dates et le repli mobile. Le scénario Playwright du
+dépôt est utilisé ; le plugin Browser n'est pas disponible dans cette session.
+
+### Commandes de validation
+
 ```powershell
 uv run alembic upgrade head
 uv run alembic current

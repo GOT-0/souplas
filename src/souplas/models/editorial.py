@@ -191,6 +191,9 @@ class PublicationTranslation(TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(200))
     excerpt: Mapped[str] = mapped_column(Text())
     body: Mapped[str] = mapped_column(Text())
+    body_document: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    public_references: Mapped[str] = mapped_column(Text(), default="", server_default="")
+    references_document: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
     updated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
 
@@ -391,6 +394,9 @@ class LiveTranslation(Base):
     title: Mapped[str] = mapped_column(String(200))
     excerpt: Mapped[str] = mapped_column(Text())
     body: Mapped[str] = mapped_column(Text())
+    body_document: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    public_references: Mapped[str] = mapped_column(Text(), default="", server_default="")
+    references_document: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     signature: Mapped[str | None] = mapped_column(String(200))
 
     __table_args__ = (

@@ -48,6 +48,7 @@ let unavailable = false
 let homepageUnavailable = false
 let empty = false
 let homepageChoice = null
+let richView = false
 const response = (res, status, body, type = 'application/json') => {
   res.writeHead(status, { 'content-type': type })
   res.end(type === 'application/json' ? JSON.stringify(body) : body)
@@ -120,13 +121,24 @@ const mock = createServer((req, res) => {
       author_display_name: 'Auteur de test',
       public_updated_at: '2025-01-23T03:30:00Z',
       locality: 'Quartier fictif',
-      body: 'Repenser les espaces publics, c’est d’abord s’intéresser aux usages réels de la ville.\n\nDes aménagements simples peuvent améliorer la vie quotidienne.\n\nCe texte est une donnée fictive utilisée uniquement par le test navigateur.',
+      body: 'Repenser les espaces publics, c’est d’abord s’intéresser aux usages réels de la ville.\n\nDes aménagements simples peuvent améliorer la vie quotidienne.\n\nCe texte est une donnée fictive utilisée uniquement par le test navigateur.\n\nTexte littéral : <em>ne pas interpréter</em> & <script>aucun code</script>.',
+      ...(richView ? {
+        body_document: { type: 'doc', content: [
+          { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Intertitre enrichi' }] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Texte avant image', marks: [{ type: 'bold' }, { type: 'underline' }] }] },
+          { type: 'image', attrs: { media_id: '00000000-0000-4000-8000-000000000102', alt: 'Image intégrée au texte', caption: 'Légende intégrée' } },
+          { type: 'paragraph', content: [{ type: 'text', text: 'Texte après image' }] },
+          { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableHeader', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'En-tête' }] }] }, { type: 'tableCell', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Valeur' }] }] }] }] },
+        ] },
+        public_references: 'Référence publique',
+        references_document: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Référence publique', marks: [{ type: 'link', attrs: { href: 'https://example.org/reference' } }] }] }] },
+      } : {}),
       media: [{
         media_id: '00000000-0000-4000-8000-000000000101', position: 0, is_cover: true,
         alt_text: 'Paysage côtier fictif utilisé pour un test', caption: 'Image de démonstration.',
         credit: 'Image synthétique de test', license: 'Test', width: 1536, height: 1024,
         url: '/api/v1/media/00000000-0000-4000-8000-000000000101/content',
-      }],
+      }, ...(richView ? [{ media_id: '00000000-0000-4000-8000-000000000102', position: 1, is_cover: false, alt_text: 'Image intégrée au texte', caption: 'Légende intégrée', credit: 'Crédit de la médiathèque', license: 'Test', width: 1536, height: 1024, url: '/api/v1/media/00000000-0000-4000-8000-000000000102/content' }] : [])],
     })
     return
   }
@@ -139,7 +151,7 @@ const mock = createServer((req, res) => {
     }])
     return
   }
-  if (url.pathname === '/api/v1/media/00000000-0000-4000-8000-000000000101/content') {
+  if (/^\/api\/v1\/media\/00000000-0000-4000-8000-00000000010[12]\/content$/.test(url.pathname)) {
     response(res, 200, cover, 'image/png')
     return
   }
@@ -339,6 +351,25 @@ try {
     return element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0
   })
   await desktop.screenshot({ path: join(artifactDir, 'article-desktop.png'), fullPage: true })
+  await desktop.getByText('Texte littéral : <em>ne pas interpréter</em> & <script>aucun code</script>.', { exact: true }).waitFor()
+  assert.equal(await desktop.locator('.article-body script, .article-body em').count(), 0)
+  richView = true
+  await desktop.reload()
+  await desktop.getByRole('heading', { name: 'Intertitre enrichi' }).waitFor()
+  await desktop.locator('.article-body strong').getByText('Texte avant image', { exact: true }).waitFor()
+  await desktop.locator('.article-body u').getByText('Texte avant image', { exact: true }).waitFor()
+  await desktop.getByAltText('Image intégrée au texte').waitFor()
+  await desktop.getByRole('columnheader', { name: 'En-tête' }).waitFor()
+  const reference = desktop.getByRole('link', { name: 'Référence publique', exact: true })
+  assert.equal(await reference.getAttribute('href'), 'https://example.org/reference')
+  assert.match(await reference.getAttribute('rel'), /noopener/)
+  const order = await desktop.locator('.article-body .rich-text > *').evaluateAll(nodes => nodes.map(node => node.tagName))
+  assert.deepEqual(order, ['H2', 'P', 'FIGURE', 'P', 'DIV'])
+  await desktop.setViewportSize({ width: 390, height: 844 })
+  assert((await desktop.evaluate(() => document.documentElement.scrollWidth)) <= 390)
+  await desktop.screenshot({ path: join(artifactDir, 'article-rich-mobile.png'), fullPage: true })
+  await desktop.setViewportSize({ width: 1440, height: 1000 })
+  richView = false
 
   await desktop.locator('.site-nav__language-menu summary').click()
   await desktop.locator('.site-nav__language-menu').getByRole('link', { name: 'English' }).click()
@@ -456,5 +487,6 @@ try {
 } finally {
   await browser?.close()
   next?.kill()
+  mock.closeAllConnections()
   await new Promise((resolve) => mock.close(resolve))
 }

@@ -1,3 +1,4 @@
+import type { RichDocument } from './rich-text'
 import 'server-only'
 
 import type { Language } from './locale'
@@ -35,7 +36,7 @@ export type PublicMedia = {
   url: string
 }
 
-export type Publication = PublicationSummary & { body: string; media: PublicMedia[]; available_languages?: Partial<Record<Language, string>> }
+export type Publication = PublicationSummary & { body_document?: RichDocument | null; public_references?: string; references_document?: RichDocument | null; body: string; media: PublicMedia[]; available_languages?: Partial<Record<Language, string>> }
 
 export type PublicPublicationCard = PublicationSummary & {
   author_display_name: string | null

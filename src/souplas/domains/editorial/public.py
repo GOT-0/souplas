@@ -216,6 +216,9 @@ class PublicPublicationService:
                     "publication_date_is_estimated"
                 ),
                 LiveTranslation.body,
+                LiveTranslation.body_document,
+                LiveTranslation.public_references,
+                LiveTranslation.references_document,
                 func.coalesce(
                     TranslationWorkflow.first_published_at, Publication.published_at
                 ).label("published_at"),

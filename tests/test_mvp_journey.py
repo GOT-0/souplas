@@ -47,12 +47,8 @@ async def client(
         yield client
 
 
-async def login(
-    client: AsyncClient, email: str, password: str
-) -> dict[str, str]:
-    response = await client.post(
-        "/api/v1/auth/login", json={"email": email, "password": password}
-    )
+async def login(client: AsyncClient, email: str, password: str) -> dict[str, str]:
+    response = await client.post("/api/v1/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200
     assert not response.json()["mfa_required"]
     headers = {"Authorization": "Bearer " + response.json()["access_token"]}
@@ -180,6 +176,7 @@ async def test_account_to_publication_and_immediate_reader_comment(
             "title": "Enquete sur l'eau",
             "excerpt": "Le rapport publie",
             "body": "Contenu public verifie",
+            "public_references": "Fiction : travail original pour le test.",
             "geographic_scope": "national",
             "category": "societe",
         },

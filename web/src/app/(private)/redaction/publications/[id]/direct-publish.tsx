@@ -1,3 +1,4 @@
+import { EditorSubmitButton } from '@/components/editor-submit-button'
 import { workspaceAction } from '../../actions'
 
 export function DirectPublish({ id, version, ready }: { id: string; version: number; ready: boolean }) {
@@ -9,7 +10,7 @@ export function DirectPublish({ id, version, ready }: { id: string; version: num
       <input type="hidden" name="version" value={version} />
       <label>Motif de l’exception<textarea name="reason" required maxLength={2000} rows={2} /></label>
       <label><input type="checkbox" name="confirmation" value="yes" required /> Je confirme la validation et la mise en ligne de mon article.</label>
-      <button className="primary-button" disabled={!ready}>Publier directement</button>
+      <EditorSubmitButton id={id} disabled={!ready} label="Publier directement" />
     </form>
   </section>
 }

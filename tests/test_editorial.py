@@ -110,6 +110,7 @@ async def publication(
                 title="Acces a l'eau",
                 excerpt="Enquete dans la commune",
                 body="Article redige",
+                public_references="Sc?nario fictif : travail original de la r?daction.",
                 geographic_scope="national",
                 category="politique",
             ),

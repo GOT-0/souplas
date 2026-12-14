@@ -13,6 +13,11 @@ class EditorialInvalidFilters(EditorialError):
     message = "Filtres geographiques ou dates incompatibles."
 
 
+class EditorialInvalidContent(EditorialError):
+    status_code = 422
+    message = "Contenu enrichi ou références non valides."
+
+
 class EditorialVersionConflict(EditorialError):
     message = "La version a change. Relire la publication avant de retenter."
 
@@ -26,4 +31,7 @@ class EditorialInvalidReport(EditorialError):
 
 
 class EditorialIncompleteDraft(EditorialError):
-    message = "Complétez le résumé, le contenu et le classement avant de soumettre l’article."
+    message = (
+        "Complétez le résumé, le contenu, le classement et les références publiques "
+        "avant de soumettre l'article."
+    )

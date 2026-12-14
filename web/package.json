@@ -18,6 +18,11 @@
     "test:editorial-history": "node tests/editorial-history.mjs"
   },
   "dependencies": {
+    "@tiptap/core": "3.35.2",
+    "@tiptap/extension-table": "3.35.2",
+    "@tiptap/pm": "3.35.2",
+    "@tiptap/react": "3.35.2",
+    "@tiptap/starter-kit": "3.35.2",
     "@types/qrcode": "^1.5.6",
     "next": "^16.0.0",
     "qrcode": "^1.5.4",

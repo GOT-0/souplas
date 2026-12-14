@@ -226,5 +226,6 @@ try {
 } finally {
   await browser?.close()
   next?.kill()
+  mock.closeAllConnections()
   await new Promise(resolve => mock.close(resolve))
 }

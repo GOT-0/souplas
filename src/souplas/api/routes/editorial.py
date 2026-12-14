@@ -1,9 +1,10 @@
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Path, Query, Response
 
 from souplas.api.dependencies import CurrentPrincipal, EditorialDomain, HomepageSelectionDomain
+from souplas.api.media_response import image_response
 from souplas.schemas.editorial import (
     AssignedTranslationResponse,
     DirectPublish,
@@ -481,3 +482,19 @@ async def update_signature(
     principal: CurrentPrincipal,
 ) -> PublicationResponse:
     return await service.update_signature(principal, publication_id, body)
+
+
+@router.get(
+    "/assigned-translations/{publication_id}/{language}/media/{media_id}", response_class=Response
+)
+async def assigned_media(
+    publication_id: uuid.UUID,
+    language: Language,
+    media_id: uuid.UUID,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> Response:
+    data, content_type = await service.assigned_media_content(
+        principal, publication_id, language, media_id
+    )
+    return image_response(data, content_type)

@@ -1,3 +1,4 @@
+import { RichText } from '@/components/rich-text'
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -67,9 +68,8 @@ export default async function ArticlePage({ params, searchParams }: Props) {
     catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error }
   }
   const media = [...article.media].sort((a, b) => a.position - b.position)
-  const cover = media.find((item) => item.is_cover) ?? media[0]
+  const cover = media.find((item) => item.is_cover) ?? (article.body_document ? undefined : media[0])
   const remaining = media.filter((item) => item.media_id !== cover?.media_id)
-  const paragraphs = article.body.split(/\n\s*\n/).filter(Boolean)
   const scopeName = article.geographic_scope === 'regional' ? (lang === 'en' ? 'Regional' : lang === 'ht' ? 'Rejyonal' : 'Régional') : article.geographic_scope === 'national' ? (lang === 'en' ? 'National' : lang === 'ht' ? 'Nasyonal' : 'National') : 'International'
   const departmentNames: Record<string, string> = { 'HT-AR': 'Artibonite', 'HT-CE': 'Centre', 'HT-GA': 'Grande-Anse', 'HT-NI': 'Nippes', 'HT-ND': 'Nord', 'HT-NE': 'Nord-Est', 'HT-NO': 'Nord-Ouest', 'HT-OU': 'Ouest', 'HT-SD': 'Sud', 'HT-SE': 'Sud-Est' }
   const countryName = article.country_code ? new Intl.DisplayNames([lang === 'ht' ? 'fr' : lang], { type: 'region' }).of(article.country_code) : null
@@ -117,9 +117,10 @@ export default async function ArticlePage({ params, searchParams }: Props) {
         <ArticleViewTracker id={article.id} language={lang} apiOrigin={publicApiOrigin()} />
         {cover ? <MediaFigure media={cover} cover /> : null}
         <div className="article-body">
-          {paragraphs.map((paragraph, index) => <p key={index}>{paragraph.trim()}</p>)}
-          {remaining.map((item) => <MediaFigure key={item.media_id} media={item} />)}
+          <RichText document={article.body_document} text={article.body} media={article.media} />
+          {!article.body_document && remaining.map((item) => <MediaFigure key={item.media_id} media={item} />)}
         </div>
+        {article.public_references?.trim() && <section className="article-references"><h2>{lang === 'en' ? 'Sources and credits' : lang === 'ht' ? 'Sous ak kredi' : 'Sources et crédits'}</h2><RichText document={article.references_document} text={article.public_references} /></section>}
       </article>
       <section className="article-actions" id="article-actions" aria-label={lang === 'ht' ? 'Patisipasyon ak pataj' : lang === 'en' ? 'Reactions and sharing' : 'Réactions et partage'}>
         {likesAvailable ? <ArticleLike language={lang} publicationId={article.id} initialCount={likeCount} initialLiked={liked} /> : <span>{lang === 'en' ? 'Likes are temporarily unavailable.' : lang === 'ht' ? 'Mansyon renmen yo pa disponib kounye a.' : 'Les mentions J’aime sont momentanément indisponibles.'}</span>}

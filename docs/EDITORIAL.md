@@ -27,7 +27,8 @@ Depuis **Rédaction → Nouvel article**, saisissez le titre de travail et chois
 la langue originale. **Créer le brouillon** ouvre la fiche. Vous pouvez enregistrer
 le texte en plusieurs fois et retrouver la fiche dans **Publications**. Pour
 soumettre l’article, enregistrez le classement géographique, la rubrique, le résumé
-et le texte de la langue originale. Les traductions sont validées séparément.
+et le texte de la langue originale, puis ses références publiques ou une mention
+adaptée au travail original. Les traductions sont validées séparément.
 
 La création directe exige `publications.write`. La création depuis un rapport
 exige aussi `reporting.read_all` et une révision acceptée. Un rapport peut être
@@ -75,8 +76,9 @@ caractères, les résumés à 2 000 et le corps à 100 000. Le titre est obligat
 Le brouillon direct peut conserver un résumé et un corps vides. En l’absence
 de slug, le serveur le génère d’après le titre et ajoute un suffixe numérique
 en cas de doublon dans la même langue.
-Le contenu est du texte, sans traitement HTML. Le client qui l'affiche doit le
-rendre comme du texte et ne pas l'injecter comme HTML.
+Le corps historique reste du texte littéral, sans traitement HTML. Les nouvelles
+versions peuvent aussi conserver un document structuré validé, décrit ci-dessous.
+Aucun de ces contenus ne doit être injecté comme HTML.
 
 La publication porte un numero de version global. Chaque ajout, modification
 ou restauration incremente ce numero, conserve un instantane de toutes les
@@ -416,6 +418,71 @@ Les tests ciblés de `test_editorial_signature_dates.py`, le contrôle de schém
 Alembic et les scénarios web `test:workspace` et `test:smoke` vérifient ce lot.
 La migration refuse un retour arrière qui supprimerait les signatures et dates :
 suivre la sauvegarde et la restauration contrôlée de `DEPLOIEMENT_VPS.md`.
+
+### Éditeur enrichi, sources publiques et reprise de saisie
+
+La migration `0029_rich_text_references` ajoute aux traductions de travail et
+publiques `body_document`, `public_references` et `references_document`. Les
+documents sont des objets JSON de type `doc`, au format version 1. Le texte
+`body` reste disponible pour la recherche et les clients historiques ; il est
+calculé par le serveur lorsqu'un document enrichi est fourni. Les champs sont
+acceptés à la création et à l'enregistrement d'une version linguistique, y
+compris sur l'API des traductions attribuées. Les anciens instantanés sans ces
+champs restent lisibles et restaurables.
+
+Dans une fiche modifiable, la barre de mise en forme propose titres de niveau 2
+et 3, paragraphes, gras, italique, souligné, listes, citations, liens, tableaux
+simples et annuler/rétablir. Le collage retire scripts, images externes et
+attributs non autorisés. Pour placer une image, choisir une ressource de la
+médiathèque et renseigner son alternative et sa légende. Le crédit provient de
+la ressource et ne peut pas être remplacé dans le document. La couverture reste
+distincte des images insérées. L'aperçu, les révisions et la lecture publique
+partagent le même rendu React explicite, sans injection de HTML. Les anciens
+textes contenant des balises littérales conservent ces caractères.
+
+Le serveur limite les types de nœuds, la taille et la profondeur des documents,
+les dimensions des tableaux et les liens HTTP/HTTPS sans identifiants. Il refuse
+les attributs exécutables, les URL d'images arbitraires et les médias inactifs
+ou hors des droits de la personne. Un traducteur attribué peut réutiliser les
+médias de sa langue et de l'original de référence figé, sans accès général à la
+médiathèque. La lecture binaire correspondante passe par
+`GET /api/v1/editorial/assigned-translations/{id}/{language}/media/{media_id}`,
+avec contrôle de l'attribution et de la ressource.
+
+« Sources, crédits et références » contient les mentions choisies pour le
+public, avec mise en forme simple et liens. Une référence ou une mention adaptée
+à un éditorial, une tribune ou un travail original est obligatoire à la
+soumission de chaque langue. Les notes de vérification du Reporting restent
+privées et ne sont pas copiées. Aucune reprise de source historique n'est
+inventée. Les mentions publiques sont révisées, approuvées et publiées avec le
+texte de leur langue. Les gardes PostgreSQL vérifient aussi ces champs dans
+l'instantané approuvé. Une modification publique des sources ou de la mise en
+forme entre dans l'empreinte utilisée pour la date de mise à jour.
+
+L'enregistrement manuel et la sauvegarde automatique après 1,2 seconde de pause
+utilisent tous deux `expected_version`. Une sauvegarde sans changement ne crée
+pas de révision. L'écran indique les modifications en attente, la sauvegarde,
+son résultat ou le conflit. La soumission et la publication directe attendent
+la sauvegarde et le retour de la version serveur. En cas de conflit, comparer
+les deux versions puis choisir de réappliquer la saisie ou de recharger le
+serveur en conservant une copie. Une coupure réseau conserve également la
+saisie. La copie de secours est limitée à l'onglet (`sessionStorage`), au compte,
+à l'article et à la langue ; elle peut être récupérée après rechargement ou
+téléchargée en JSON. Elle dépend de la disponibilité du stockage du navigateur
+et ne remplace pas une sauvegarde serveur.
+
+La migration conserve les projections publiques et leurs dates, et recalcule
+les empreintes à partir des événements de publication probants. Elle ne publie
+aucun brouillon. Son retour arrière destructeur est refusé : appliquer la
+procédure de sauvegarde/restauration de `DEPLOIEMENT_VPS.md` avant déploiement.
+
+Contrôles de ce lot : les 14 tests ciblés de `test_editorial_rich_text.py`, Ruff,
+mypy, le contrôle de schéma Alembic, TypeScript et la compilation web passent.
+Les assertions des scénarios web smoke, workspace, reader, editorial-history,
+operations et newsletter ont réussi. Le nettoyage des connexions des serveurs
+simulés a été renforcé pour éviter leur maintien en mémoire après les tests.
+La suite Python générale a été interrompue avant le changement de schéma du
+lot contact suivant ; son résultat complet reste à obtenir sur le schéma final.
 
 ### Filtres publics
 

@@ -30,6 +30,7 @@ let publicationReviewRequested = false
 let publicationPublished = false
 let publicationReopened = false
 let proposalAccepted = false
+let forceEditorialConflict = false
 const json = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
 const mock = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost')
@@ -127,10 +128,13 @@ const mock = createServer(async (req, res) => {
     const action = url.pathname.slice(`${articleEndpoint}/${articleId}`.length)
     if (!action && req.method === 'GET') return json(res, 200, article)
     if (['/revisions', '/events'].includes(action)) return json(res, 200, [])
+    if (forceEditorialConflict && action === '/translations/ht') { forceEditorialConflict = false; return json(res, 409, { detail: 'La version a changé.' }) }
     assert.equal(body.expected_version, article.version)
     if (action === '/translations/ht' && req.method === 'PUT') {
       const { slug, title, excerpt, body: text } = body
-      article.translations = [{ language: 'ht', slug, title, excerpt, body: text }]
+      const next = { language: 'ht', slug, title, excerpt, body: text, body_document: body.body_document, public_references: body.public_references, references_document: body.references_document }
+      if (JSON.stringify(article.translations[0]) === JSON.stringify(next)) return json(res, 200, article)
+      article.translations = [next]
       article.title = title
     } else if (action === '/taxonomy' && req.method === 'PUT') {
       assert.equal(body.geographic_scope, 'national')
@@ -342,14 +346,82 @@ try {
   await publishingPage.getByText('Version 3 · HT', { exact: true }).waitFor()
   assert(await submitArticle.isDisabled())
   await translation.getByLabel('Article', { exact: true }).fill('Kou yo ap rekòmanse lendi maten.')
+  await translation.getByLabel('Article', { exact: true }).press('Control+a')
+  await translation.getByRole('group', { name: 'Mise en forme : Article', exact: true }).getByRole('button', { name: 'Gras', exact: true }).click()
+  await translation.getByRole('textbox', { name: 'Sources, crédits et références', exact: true }).fill('Travail original fictif de la rédaction.')
+  await translation.getByRole('textbox', { name: 'Sources, crédits et références', exact: true }).press('Control+a')
+  const referenceTools = translation.getByRole('group', { name: 'Mise en forme : Sources, crédits et références', exact: true })
+  await referenceTools.getByRole('button', { name: 'Lien', exact: true }).click()
+  await translation.getByLabel('Adresse du lien').fill('https://example.org/reference')
+  await translation.getByRole('button', { name: 'Appliquer le lien' }).click()
   await translation.getByRole('button', { name: 'Enregistrer cette version' }).click()
-  await publishingPage.getByText('Version 4 · HT', { exact: true }).waitFor()
+  await publishingPage.waitForFunction(() => ![...document.querySelectorAll('button')].find(button => button.textContent.includes('Soumettre l’article'))?.disabled)
+  assert.equal(article.translations[0].public_references, 'Travail original fictif de la rédaction.')
+  await translation.getByRole('button', { name: 'Prévisualiser', exact: true }).click()
+  await translation.locator('.editor-preview strong').getByText('Kou yo ap rekòmanse lendi maten.', { exact: true }).waitFor()
+  assert.equal(await translation.locator('.editor-preview a').getAttribute('href'), 'https://example.org/reference')
+  await publishingPage.screenshot({ path: join(tmpdir(), 'souplas-rich-editor-preview-mobile.png'), fullPage: true })
+  assert((await publishingPage.evaluate(() => document.documentElement.scrollWidth)) <= 390)
   await publishingPage.getByLabel('Signature publique').fill('Rédaction SouPlas')
   await publishingPage.getByLabel('Motif du changement', { exact: true }).fill('Choix de signature pour le test')
+  const signatureVersion = article.version + 1
   await publishingPage.getByRole('button', { name: 'Enregistrer la signature' }).click()
-  await publishingPage.getByText('Version 5 · HT', { exact: true }).waitFor()
+  await publishingPage.getByText(`Version ${signatureVersion} · HT`, { exact: true }).waitFor()
   assert.equal(await publishingPage.getByLabel('Signature publique').inputValue(), 'Rédaction SouPlas')
   assert.equal(article.signature, 'Rédaction SouPlas')
+  // Simulate a concurrent editor; keep and explicitly reapply the local draft.
+  article.version += 1
+  article.translations[0].body = 'Version concurrente du serveur'
+  article.translations[0].body_document = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Version concurrente du serveur' }] }] }
+  forceEditorialConflict = true
+  await translation.getByLabel('Article', { exact: true }).fill('Ma saisie concurrente conservée')
+  await translation.getByText('Conflit de version.', { exact: false }).waitFor()
+  assert.equal(await translation.getByLabel('Article', { exact: true }).innerText(), 'Ma saisie concurrente conservée')
+  await translation.getByRole('button', { name: 'Comparer avec le serveur' }).click()
+  await translation.locator('.editor-comparison').getByText('Version concurrente du serveur', { exact: true }).waitFor()
+  await translation.getByRole('button', { name: 'Réappliquer ma saisie sur cette version' }).click()
+  for (let i = 0; i < 60 && article.translations[0].body !== 'Ma saisie concurrente conservée'; i++) await delay(150)
+  assert.equal(article.translations[0].body, 'Ma saisie concurrente conservée')
+  await publishingPage.getByText(`Version ${article.version} · HT`, { exact: true }).waitFor()
+  const articleInput = translation.getByLabel('Article', { exact: true })
+  await articleInput.press('Control+End')
+  await articleInput.pressSequentially(' Essai annuler')
+  const bodyTools = translation.getByRole('group', { name: 'Mise en forme : Article', exact: true })
+  await bodyTools.getByRole('button', { name: 'Annuler', exact: true }).click()
+  assert(!(await articleInput.innerText()).includes('Essai annuler'))
+  await bodyTools.getByRole('button', { name: 'Rétablir', exact: true }).click()
+  assert((await articleInput.innerText()).includes('Essai annuler'))
+  // A transport failure keeps the draft in the tab; reload and recover it explicitly.
+  await publishingPage.context().setOffline(true)
+  await articleInput.fill('Copie après coupure réseau')
+  await translation.getByText('Connexion interrompue.', { exact: false }).waitFor()
+  await publishingPage.context().setOffline(false)
+  publishingPage.once('dialog', dialog => dialog.accept())
+  await publishingPage.reload()
+  await translation.getByText('Une copie de saisie est disponible dans cet onglet.', { exact: true }).waitFor()
+  await translation.getByRole('button', { name: 'Récupérer cette saisie', exact: true }).click()
+  assert.equal(await articleInput.innerText(), 'Copie après coupure réseau')
+  for (let i = 0; i < 60 && article.translations[0].body !== 'Copie après coupure réseau'; i++) await delay(150)
+  assert.equal(article.translations[0].body, 'Copie après coupure réseau')
+  await publishingPage.waitForFunction(() => ![...document.querySelectorAll('button')].find(button => button.textContent.includes('Soumettre l’article'))?.disabled)
+  await articleInput.press('Control+End')
+  await articleInput.evaluate(element => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'Collage nettoyé')
+    data.setData('text/html', '<p onclick="window.pasteInjection=1"><strong>Collage nettoyé</strong><script>window.pasteInjection=1</script><img src="https://invalid.example/x.png" onerror="window.pasteInjection=1"></p>')
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  await articleInput.getByText('Collage nettoyé', { exact: false }).waitFor()
+  assert.equal(await articleInput.locator('script,img').count(), 0)
+  assert.equal(await publishingPage.evaluate(() => window.pasteInjection), undefined)
+  await articleInput.press('Control+End')
+  await bodyTools.getByRole('button', { name: 'Tableau 2 × 2', exact: true }).click()
+  await articleInput.locator('th').first().click()
+  await publishingPage.keyboard.type('Entête')
+  await translation.getByRole('button', { name: 'Prévisualiser', exact: true }).click()
+  await translation.locator('.editor-preview').getByRole('columnheader', { name: 'Entête', exact: true }).waitFor()
+  await translation.getByRole('button', { name: 'Enregistrer cette version' }).click()
+  await publishingPage.waitForFunction(() => ![...document.querySelectorAll('button')].find(button => button.textContent.includes('Soumettre l’article'))?.disabled)
   await submitArticle.click()
   await publishingPage.getByRole('heading', { name: 'Validation indépendante' }).waitFor()
   assert.equal(article.status, 'submitted')
@@ -441,8 +513,15 @@ try {
   await page.getByRole('heading', { name: 'Articles archivés' }).waitFor()
   await page.getByRole('link', { name: new RegExp(article.title) }).waitFor()
   console.log('Workspace smoke passed: roles, moderation, draft creation, reopening, homepage selection, withdrawal request, refusal, acceptance, confirmation, mobile layout and archives.')
+} catch (error) {
+  for (const [index, current] of (browser?.contexts().flatMap(context => context.pages()) ?? []).entries()) {
+    console.error('Workspace failure page:', current.url())
+    await current.screenshot({ path: join(tmpdir(), `souplas-workspace-failure-${index}.png`), timeout: 5000 }).catch(() => {})
+  }
+  throw error
 } finally {
   await browser?.close()
   next?.kill()
+  mock.closeAllConnections()
   await new Promise(resolve => mock.close(resolve))
 }

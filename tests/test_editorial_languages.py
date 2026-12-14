@@ -76,6 +76,7 @@ async def test_super_admin_direct_publish_records_both_decisions(
                 title="Tribune indépendante",
                 excerpt="Résumé public",
                 body="Contenu publié",
+                public_references="Tribune fictive : opinion originale de la rédaction.",
                 geographic_scope="national",
                 category="editorial",
             ),
@@ -138,6 +139,7 @@ async def test_assigned_translation_has_independent_release_and_withdrawal(
                 title="Water access",
                 excerpt="Original draft",
                 body="First draft",
+                public_references="Fiction : travail original pour le test.",
             ),
         )
         article = await service.assign_translation(

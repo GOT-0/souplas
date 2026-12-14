@@ -222,3 +222,25 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .admin-directory__arrow { color:var(--private-accent); font-size:19px; }
 @media(max-width:1000px){.workspace-shell{grid-template-columns:1fr}.workspace-sidebar{background:#15151a;border-bottom:0}.workspace-sidebar nav a:hover{background:#29292f}.workspace-account{border-top:0}}
 @media(max-width:700px){.private-topbar{height:72px;gap:12px}.private-brand{gap:9px}.private-brand img{width:110px}.private-brand span{padding-left:9px;font-size:9px}.private-topbar a:last-child{font-size:11px}.account-frame{width:calc(100% - 32px);margin:32px auto 65px}.account-intro h1{font-size:43px}.account-intro p:not(.eyebrow){font-size:16px}.account-card{padding:26px 21px}.workspace-shell{min-height:calc(100vh - 72px)}.workspace-sidebar{padding:18px 12px}.workspace-sidebar nav{display:flex;gap:0}.workspace-sidebar nav a{padding:8px 10px;font-size:12px}.workspace-account{padding:10px}.workspace-content{padding:30px 18px 70px}.admin-stats{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:30px}.admin-stats>div{min-height:100px;padding:17px;border-bottom:1px solid var(--private-rule)}.admin-stats>div:nth-child(2){border-right:0}.admin-stats>div:nth-child(n+3){border-bottom:0}.admin-stats strong{font-size:36px}.admin-directory__heading{display:block}.admin-directory__heading span{display:block;margin-top:5px}.admin-directory__link{grid-template-columns:30px minmax(0,1fr) 20px;gap:10px;min-height:94px}.admin-directory__link strong{font-size:18px}.admin-directory__link small{font-size:12px}}
+
+.translation-editor { min-width: 0; }
+.rich-editor { border: 1px solid #9b9b9b; background: #fff; min-width: 0; }
+.rich-editor__label { margin: 0; padding: 12px; font-weight: 700; }
+.rich-editor__toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-block: 1px solid #ddd; }
+.rich-editor__toolbar button, .rich-editor__insert button { border: 1px solid #aaa; background: #fff; color: #222; min-height: 40px; padding: 6px 10px; cursor: pointer; }
+.rich-editor__toolbar button[aria-pressed=true] { background: #BD0717; color: #fff; border-color: #BD0717; }
+.rich-editor__surface { min-height: 180px; padding: 16px; overflow-wrap: anywhere; outline-offset: -3px; }
+.rich-editor__surface:focus-visible { outline: 2px solid #BD0717; }
+.rich-editor__surface p { margin: 0 0 1em; }
+.rich-editor__surface img, .editor-preview img { max-width: 100%; height: auto; }
+.rich-editor__surface table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.rich-editor__surface th, .rich-editor__surface td { border: 1px solid #888; min-width: 50px; padding: 8px; vertical-align: top; }
+.rich-editor__surface blockquote { border-left: 3px solid #BD0717; margin-inline: 0; padding-left: 16px; }
+.rich-editor__insert { padding: 12px; display: grid; gap: 12px; }
+.rich-editor__insert summary { cursor: pointer; font-weight: 700; }
+.rich-editor__insert label { display: grid; gap: 6px; }
+.editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.editor-preview { border-top: 2px solid #BD0717; margin-top: 24px; padding-top: 20px; overflow-wrap: anywhere; }
+.editor-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; margin-block: 16px; }
+.editor-comparison > div { border: 1px solid #bbb; padding: 12px; overflow-wrap: anywhere; }
+@media(max-width:700px) { .editor-comparison { grid-template-columns: minmax(0,1fr); } .rich-editor__toolbar button { min-height:44px; } }

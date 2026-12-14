@@ -1,3 +1,4 @@
+import asyncio
 import re
 import unicodedata
 import uuid
@@ -15,6 +16,7 @@ from souplas.domains.auth.service import AuthService, Principal
 from souplas.domains.editorial.errors import (
     EditorialError,
     EditorialIncompleteDraft,
+    EditorialInvalidContent,
     EditorialInvalidReport,
     EditorialNotFound,
     EditorialSlugConflict,
@@ -54,6 +56,7 @@ from souplas.schemas.editorial import (
     PublicationStatus,
     PublicationSummary,
     RevisionResponse,
+    RichContentFields,
     SignatureUpdate,
     TaxonomyUpdate,
     TranslationAssignment,
@@ -68,6 +71,7 @@ from souplas.schemas.editorial import (
     WithdrawalResponse,
 )
 from souplas.schemas.media import AttachedMedia, MediaAttach, MediaPlacement
+from souplas.schemas.rich_text import RichDocument
 
 
 class EditorialService:
@@ -365,6 +369,182 @@ class EditorialService:
         )
         return response
 
+    @staticmethod
+    def _content_values(
+        data: RichContentFields, current: PublicationTranslation | None = None
+    ) -> dict[str, Any]:
+        body = str(getattr(data, "body", ""))
+        document = data.body_document
+        if (
+            current is not None
+            and "body_document" not in data.model_fields_set
+            and body == current.body
+        ):
+            document = (
+                RichDocument.model_validate(current.body_document)
+                if current.body_document
+                else None
+            )
+        references = (
+            data.public_references
+            if current is None or "public_references" in data.model_fields_set
+            else current.public_references
+        )
+        reference_document = data.references_document
+        if (
+            current is not None
+            and "references_document" not in data.model_fields_set
+            and references == current.public_references
+        ):
+            reference_document = (
+                RichDocument.model_validate(current.references_document)
+                if current.references_document
+                else None
+            )
+
+        def plain_only(doc: RichDocument) -> bool:
+            return all(
+                node["type"] == "paragraph"
+                and all(
+                    child["type"] == "hardBreak"
+                    or child["type"] == "text"
+                    and not child.get("marks")
+                    for child in node.get("content", [])
+                )
+                for node in doc.content
+            )
+
+        if (
+            current is not None
+            and current.body_document is None
+            and document is not None
+            and document.plain_text() == current.body
+            and plain_only(document)
+        ):
+            body = document.plain_text()
+            document = None
+        if (
+            current is not None
+            and current.references_document is None
+            and reference_document is not None
+            and reference_document.plain_text() == current.public_references
+            and plain_only(reference_document)
+        ):
+            references = reference_document.plain_text()
+            reference_document = None
+        return {
+            "body": document.plain_text() if document is not None else body,
+            "body_document": document.model_dump(mode="json") if document is not None else None,
+            "public_references": reference_document.plain_text()
+            if reference_document is not None
+            else references.strip(),
+            "references_document": reference_document.model_dump(mode="json")
+            if reference_document is not None
+            else None,
+        }
+
+    async def _assigned_asset(
+        self, principal: Principal, publication: Publication, language: str, media_id: uuid.UUID
+    ) -> MediaAsset:
+        workflow = await self._workflow(publication.id, language)
+        if workflow.assigned_to != principal.user_id or workflow.source_version is None:
+            raise PermissionDenied(P.TRANSLATIONS_READ_ASSIGNED)
+        await self.auth.authorize(principal, P.TRANSLATIONS_READ_ASSIGNED)
+        linked = await self.session.scalar(
+            select(PublicationMedia.id).where(
+                PublicationMedia.publication_id == publication.id,
+                PublicationMedia.language == language,
+                PublicationMedia.media_id == media_id,
+            )
+        )
+        source = await self.session.scalar(
+            select(PublicationRevision).where(
+                PublicationRevision.publication_id == publication.id,
+                PublicationRevision.version == workflow.source_version,
+            )
+        )
+        referenced = source is not None and any(
+            m["media_id"] == str(media_id) and m["language"] == publication.original_language
+            for m in source.snapshot.get("media", [])
+        )
+        if not linked and not referenced:
+            raise PermissionDenied(P.TRANSLATIONS_READ_ASSIGNED)
+        asset = await self.session.scalar(
+            select(MediaAsset).where(MediaAsset.id == media_id).with_for_update()
+        )
+        if asset is None or asset.status != "active":
+            raise MediaError()
+        return asset
+
+    async def assigned_media_content(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        language: Language,
+        media_id: uuid.UUID,
+    ) -> tuple[bytes, str]:
+        async with self._transaction(principal, P.TRANSLATIONS_READ_ASSIGNED):
+            publication = await self._publication(
+                publication_id, principal=principal, assigned_language=language
+            )
+            asset = await self._assigned_asset(principal, publication, language, media_id)
+            data = await asyncio.to_thread(
+                MediaService(self.auth).storage.read,
+                asset.storage_key,
+                asset.sha256,
+                asset.size_bytes,
+            )
+            return data, asset.content_type
+
+    async def _sync_document_media(
+        self,
+        principal: Principal,
+        publication: Publication,
+        language: Language,
+        document: dict[str, Any] | None,
+    ) -> None:
+        if document is None:
+            return
+        images = RichDocument.model_validate(document).images()
+        if len(images) > 20 or len({i["media_id"] for i in images}) != len(images):
+            raise EditorialInvalidContent()
+        placements = list(
+            await self.session.scalars(
+                select(PublicationMedia).where(
+                    PublicationMedia.publication_id == publication.id,
+                    PublicationMedia.language == language,
+                )
+            )
+        )
+        used = {p.position for p in placements}
+        for image in images:
+            media_id = uuid.UUID(image["media_id"])
+            if await has_permission(
+                self.session, principal.user_id, P.MEDIA_READ_ALL
+            ) or await has_permission(self.session, principal.user_id, P.MEDIA_READ_OWN):
+                await self._active_media(principal, media_id)
+            else:
+                await self._assigned_asset(principal, publication, language, media_id)
+            placement = next((p for p in placements if p.media_id == media_id), None)
+            if placement is not None and placement.is_cover:
+                raise EditorialInvalidContent()
+            if placement is None:
+                position = next((i for i in range(20) if i not in used), None)
+                if position is None:
+                    raise EditorialInvalidContent()
+                used.add(position)
+                placement = PublicationMedia(
+                    publication_id=publication.id,
+                    language=language,
+                    media_id=media_id,
+                    position=position,
+                    is_cover=False,
+                )
+                self.session.add(placement)
+                placements.append(placement)
+            placement.alt_text = image["alt"].strip()
+            placement.caption = image.get("caption") or None
+
     async def _insert_translation(
         self,
         publication: Publication,
@@ -478,12 +658,16 @@ class EditorialService:
                 slug=data.slug,
                 title=data.title,
                 excerpt=data.excerpt,
-                body=data.body,
+                **self._content_values(data),
                 created_by=principal.user_id,
                 updated_by=principal.user_id,
             )
             self.session.add(
                 TranslationWorkflow(publication_id=publication.id, language=data.language)
+            )
+            await self.session.flush()
+            await self._sync_document_media(
+                principal, publication, data.language, self._content_values(data)["body_document"]
             )
             if data.cover_media is not None:
                 await self._active_media(principal, data.cover_media.media_id)
@@ -713,12 +897,16 @@ class EditorialService:
                 slug=data.slug,
                 title=data.title,
                 excerpt=data.excerpt,
-                body=data.body,
+                **self._content_values(data),
                 created_by=principal.user_id,
                 updated_by=principal.user_id,
             )
             self.session.add(
                 TranslationWorkflow(publication_id=publication.id, language=data.language)
+            )
+            await self.session.flush()
+            await self._sync_document_media(
+                principal, publication, data.language, self._content_values(data)["body_document"]
             )
             publication.version += 1
             return await self._record(
@@ -757,12 +945,19 @@ class EditorialService:
                 raise EditorialNotFound()
             if workflow.first_published_at is not None and data.slug != translation.slug:
                 raise EditorialError()
-            translation.slug, translation.title, translation.excerpt, translation.body = (
-                data.slug,
-                data.title,
-                data.excerpt,
-                data.body,
+            values = {
+                "slug": data.slug,
+                "title": data.title,
+                "excerpt": data.excerpt,
+                **self._content_values(data, translation),
+            }
+            if all(getattr(translation, key) == value for key, value in values.items()):
+                return await self._response(publication)
+            await self._sync_document_media(
+                principal, publication, language, values["body_document"]
             )
+            for key, value in values.items():
+                setattr(translation, key, value)
             translation.updated_by = principal.user_id
             workflow.status = "draft"
             workflow.submitted_by = None
@@ -811,6 +1006,12 @@ class EditorialService:
             translation=TranslationResponse.model_validate(translation),
             reference=reference,
             workflow=TranslationWorkflowResponse.model_validate(workflow),
+            media=[m for m in await self._media(publication.id) if m.language == workflow.language],
+            reference_media=[
+                m
+                for m in PublicationResponse.model_validate(revision.snapshot).media
+                if m.language == publication.original_language
+            ],
         )
 
     async def assigned_translation(
@@ -876,12 +1077,19 @@ class EditorialService:
                 raise EditorialNotFound()
             if workflow.first_published_at is not None and data.slug != translation.slug:
                 raise EditorialError()
-            translation.slug, translation.title, translation.excerpt, translation.body = (
-                data.slug,
-                data.title,
-                data.excerpt,
-                data.body,
+            values = {
+                "slug": data.slug,
+                "title": data.title,
+                "excerpt": data.excerpt,
+                **self._content_values(data, translation),
+            }
+            if all(getattr(translation, key) == value for key, value in values.items()):
+                return await self._assigned_view(publication, workflow)
+            await self._sync_document_media(
+                principal, publication, language, values["body_document"]
             )
+            for key, value in values.items():
+                setattr(translation, key, value)
             translation.updated_by = principal.user_id
             workflow.status = "draft"
             workflow.submitted_by = None
@@ -962,6 +1170,7 @@ class EditorialService:
                 translation is None
                 or not translation.excerpt.strip()
                 or not translation.body.strip()
+                or not translation.public_references.strip()
             ):
                 raise EditorialIncompleteDraft()
             workflow.status = "submitted"
@@ -1126,6 +1335,9 @@ class EditorialService:
                     title=translation.title,
                     excerpt=translation.excerpt,
                     body=translation.body,
+                    body_document=translation.body_document,
+                    public_references=translation.public_references,
+                    references_document=translation.references_document,
                     signature=approved.signature,
                 )
                 .on_conflict_do_nothing()
@@ -1438,6 +1650,9 @@ class EditorialService:
                     title=translation.title,
                     excerpt=translation.excerpt,
                     body=translation.body,
+                    body_document=translation.body_document,
+                    public_references=translation.public_references,
+                    references_document=translation.references_document,
                     created_by=translation.created_by,
                     updated_by=principal.user_id,
                     created_at=translation.created_at,
@@ -1481,7 +1696,9 @@ class EditorialService:
                 or publication.category is None
                 or not translations
                 or any(
-                    not item.excerpt.strip() or not item.body.strip()
+                    not item.excerpt.strip()
+                    or not item.body.strip()
+                    or not item.public_references.strip()
                     for item in translations
                     if item.language == publication.original_language
                 )
@@ -1642,6 +1859,9 @@ class EditorialService:
                         title=translation.title,
                         excerpt=translation.excerpt,
                         body=translation.body,
+                        body_document=translation.body_document,
+                        public_references=translation.public_references,
+                        references_document=translation.references_document,
                         signature=approved.signature,
                     )
                     .on_conflict_do_nothing()

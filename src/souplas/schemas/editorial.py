@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from souplas.schemas.media import AltText, AttachedMedia, Caption, PublicMedia
+from souplas.schemas.rich_text import RichDocument
 
 Language = Literal["fr", "ht", "en"]
 GeographicScope = Literal["regional", "national", "international"]
@@ -80,7 +81,23 @@ class EditorialInput(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
-class TranslationContent(EditorialInput):
+class RichContentFields(EditorialInput):
+    body_document: RichDocument | None = None
+    public_references: str = Field(default="", max_length=20000)
+    references_document: RichDocument | None = None
+
+    @model_validator(mode="after")
+    def validate_references(self) -> "RichContentFields":
+        if self.references_document is not None:
+            if (
+                self.references_document.images()
+                or len(self.references_document.plain_text()) > 20000
+            ):
+                raise ValueError("Les références contiennent seulement du texte et des liens")
+        return self
+
+
+class TranslationContent(RichContentFields):
     slug: Slug
     title: Title
     excerpt: Excerpt
@@ -134,7 +151,7 @@ class CoverMediaCreate(EditorialInput):
     caption: Caption | None = None
 
 
-class PublicationCreate(TaxonomyInput):
+class PublicationCreate(TaxonomyInput, RichContentFields):
     source_report_id: uuid.UUID | None = None
     language: Language
     title: Title
@@ -147,6 +164,12 @@ class PublicationCreate(TaxonomyInput):
     def validate_report_content(self) -> "PublicationCreate":
         if self.source_report_id is not None and not (self.slug and self.excerpt and self.body):
             raise ValueError("Depuis un rapport, renseignez le slug, le résumé et le contenu")
+        if self.cover_media is not None and self.body_document is not None:
+            if any(
+                image["media_id"] == str(self.cover_media.media_id)
+                for image in self.body_document.images()
+            ):
+                raise ValueError("La couverture doit être distincte des images insérées")
         return self
 
 
@@ -169,7 +192,7 @@ class TranslationCreate(TranslationContent, VersionInput):
     reason: Reason | None = None
 
 
-class TranslationUpdate(VersionInput):
+class TranslationUpdate(VersionInput, RichContentFields):
     slug: Slug
     title: Title
     excerpt: DraftExcerpt
@@ -243,6 +266,9 @@ class TranslationResponse(EditorialResponse):
     title: str
     excerpt: str
     body: str
+    body_document: dict[str, Any] | None = None
+    public_references: str = ""
+    references_document: dict[str, Any] | None = None
     created_by: uuid.UUID
     updated_by: uuid.UUID
     created_at: datetime
@@ -271,6 +297,8 @@ class AssignedTranslationResponse(EditorialResponse):
     translation: TranslationResponse
     reference: TranslationResponse
     workflow: TranslationWorkflowResponse
+    media: list[AttachedMedia] = Field(default_factory=list)
+    reference_media: list[AttachedMedia] = Field(default_factory=list)
 
 
 class PublicationSummary(EditorialResponse):
@@ -377,5 +405,8 @@ class PublicPublicationPage(BaseModel):
 
 class PublicPublicationResponse(PublicPublicationSummary):
     body: str
+    body_document: dict[str, Any] | None = None
+    public_references: str = ""
+    references_document: dict[str, Any] | None = None
     media: list[PublicMedia] = Field(default_factory=list)
     available_languages: dict[str, str] = Field(default_factory=dict)

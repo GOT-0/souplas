@@ -199,37 +199,55 @@ async def test_create_with_cover_is_atomic_and_records_one_revision(
         title="Article illustré",
         excerpt="Résumé",
         body="Texte de l'article",
+        public_references="Fiction : travail original pour le test.",
         geographic_scope="national",
         category="culture",
     )
     async with auth_db.service() as auth:
         article = await EditorialService(auth).create(
             actors.editor.principal,
-            PublicationCreate(**payload, cover_media={
-                "media_id": asset.id,
-                "alt_text": "Photo de terrain",
-                "caption": "Vue du quartier",
-            }),
+            PublicationCreate(
+                **payload,
+                cover_media={
+                    "media_id": asset.id,
+                    "alt_text": "Photo de terrain",
+                    "caption": "Vue du quartier",
+                },
+            ),
         )
     assert article.version == 1
     assert len(article.media) == 1
     assert article.media[0].media_id == asset.id
     assert article.media[0].is_cover
     assert article.media[0].language == "fr"
-    assert await auth_db.connection.scalar(
-        select(PublicationRevision.snapshot).where(PublicationRevision.publication_id == article.id)
-    ) is not None
-    assert await auth_db.connection.scalar(
-        select(PublicationEvent.action).where(PublicationEvent.publication_id == article.id)
-    ) == "publication.created"
-    assert await auth_db.connection.scalar(
-        select(PublicationMedia.media_id).where(PublicationMedia.publication_id == article.id)
-    ) == asset.id
+    assert (
+        await auth_db.connection.scalar(
+            select(PublicationRevision.snapshot).where(
+                PublicationRevision.publication_id == article.id
+            )
+        )
+        is not None
+    )
+    assert (
+        await auth_db.connection.scalar(
+            select(PublicationEvent.action).where(PublicationEvent.publication_id == article.id)
+        )
+        == "publication.created"
+    )
+    assert (
+        await auth_db.connection.scalar(
+            select(PublicationMedia.media_id).where(PublicationMedia.publication_id == article.id)
+        )
+        == asset.id
+    )
     published = await publish_article(auth_db, actors, article)
     assert published.status == "published" and published.published_version == 3
-    assert await auth_db.connection.scalar(
-        select(LiveMedia.media_id).where(LiveMedia.publication_id == article.id)
-    ) == asset.id
+    assert (
+        await auth_db.connection.scalar(
+            select(LiveMedia.media_id).where(LiveMedia.publication_id == article.id)
+        )
+        == asset.id
+    )
     async with auth_db.factory() as session:
         public = await PublicPublicationService(session).get("fr", "article-illustre")
     assert public.media[0].alt_text == "Photo de terrain"
@@ -245,9 +263,12 @@ async def test_create_with_cover_is_atomic_and_records_one_revision(
                     cover_media={"media_id": uuid.uuid4(), "alt_text": "Image absente"},
                 ),
             )
-    assert await auth_db.connection.scalar(
-        select(Publication.id).where(Publication.source_report_id == second_report.id)
-    ) is None
+    assert (
+        await auth_db.connection.scalar(
+            select(Publication.id).where(Publication.source_report_id == second_report.id)
+        )
+        is None
+    )
     async with auth_db.service() as auth:
         retry = await EditorialService(auth).create(
             actors.editor.principal, PublicationCreate(**second_payload)
@@ -658,6 +679,7 @@ async def test_language_specific_captions_and_live_language_restore_guard(
                 title="Akse ak dlo",
                 excerpt="Anket",
                 body="Atik",
+                public_references="Fiction : travail original pour le test.",
             ),
         )
         article = await service.attach_media(

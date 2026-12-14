@@ -122,6 +122,7 @@ async def test_homepage_selection_order_and_automatic_return(
                 title="Atik kreyòl",
                 excerpt="Rezime",
                 body="Kontni",
+                public_references="Fiksyon : travay orijinal pou tès la.",
                 geographic_scope="national",
                 category="politique",
             ),

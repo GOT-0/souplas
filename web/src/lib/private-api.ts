@@ -1,3 +1,4 @@
+import type { RichDocument, EditorialMedia } from './rich-text'
 import 'server-only'
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
@@ -11,9 +12,9 @@ export type Me = { id: string; email: string; display_name: string; status: stri
 export type Proposal = { id: string; author_id: string; title: string; summary: string; location: string | null; status: string; version: number }
 export type Report = { id: string; proposal_id: string; created_by: string; title: string; body?: string; language: string; status: string; version: number; sources?: { label: string; url: string | null; notes: string | null }[] }
 export type ReportingEvent = { id: string; actor_id: string; action: string; details: Record<string, unknown>; occurred_at: string }
-export type Translation = { language: string; slug: string; title: string; excerpt: string; body: string }
+export type Translation = { body_document?: RichDocument | null; public_references?: string; references_document?: RichDocument | null; language: string; slug: string; title: string; excerpt: string; body: string }
 export type TranslationWorkflow = { language: string; status: string; assigned_to: string | null; source_version: number | null; instructions: string | null; due_at: string | null; submitted_by: string | null; approved_by: string | null; approved_version: number | null; published_version: number | null; first_published_at: string | null; published_at: string | null }
-export type AssignedTranslation = { publication_id: string; version: number; translation: Translation; reference: Translation; workflow: TranslationWorkflow }
+export type AssignedTranslation = { publication_id: string; version: number; translation: Translation; reference: Translation; workflow: TranslationWorkflow; media?: EditorialMedia[]; reference_media?: EditorialMedia[] }
 export type EditorialNotification = { publication_id: string; version: number; action: string; language: string | null; occurred_at: string; reason: string | null }
 export type Publication = { signature?: string | null; first_published_at?: string | null; editor_display_name?: string | null; reporter_display_name?: string | null; id: string; title: string; original_language: string; source_report_id: string | null; source_report_version: number | null; created_by: string; submitted_by: string | null; status: string; version: number; published_version?: number | null; languages: string[]; geographic_scope?: string | null; category?: string | null; topics?: string[]; country_code?: string | null; department_code?: string | null; locality?: string | null; legacy_category?: string | null; geography_needs_review?: boolean; translations?: Translation[]; translation_workflows?: TranslationWorkflow[]; media?: { media_id: string; language: string; alt_text: string; caption?: string | null; position?: number; is_cover: boolean }[] }
 export type PublicationRevision = { version: number; actor_id: string; created_at: string; snapshot: Publication }

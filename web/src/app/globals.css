@@ -276,3 +276,15 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outlin
   .comments h2 { font-size: 28px; }
   .empty-state { padding-block: 70px; }
 }
+
+.rich-text { overflow-wrap: anywhere; min-width: 0; }
+.rich-text ul, .rich-text ol { padding-inline-start: 1.5em; margin-block: 1em; }
+.rich-text li > p { margin-block: 0.3em; }
+.rich-text blockquote { border-inline-start: 3px solid #BD0717; margin: 1.5em 0; padding-inline-start: 1em; }
+.rich-text a { color: #BD0717; text-decoration: underline; }
+.rich-text img { max-width: 100%; height: auto; }
+.rich-table-wrap { overflow-x: auto; max-width: 100%; margin-block: 1.5em; }
+.rich-text table { border-collapse: collapse; width: 100%; }
+.rich-text th, .rich-text td { border: 1px solid #999; padding: 10px; vertical-align: top; }
+.rich-text th { background: #f3f3f3; text-align: start; }
+.article-references { border-top: 1px solid #ccc; margin-top: 30px; padding-top: 24px; }

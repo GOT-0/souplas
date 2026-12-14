@@ -76,6 +76,7 @@ async def test_assigned_translation_http_exposes_only_its_language(
             "title": "Water access",
             "excerpt": "Draft",
             "body": "Draft body",
+            "public_references": "Fiction : travail original pour le test.",
         },
     )
     assert added.status_code == 201
@@ -101,6 +102,7 @@ async def test_assigned_translation_http_exposes_only_its_language(
                 "title": "Leaked",
                 "excerpt": "No",
                 "body": "No",
+                "public_references": "Fiction : travail original pour le test.",
             },
         )
     ).status_code == 403
@@ -283,6 +285,7 @@ async def test_direct_article_can_resume_a_partial_draft_and_submit_without_repo
         "slug": original["slug"],
         "excerpt": "La rentrée",
         "body": "",
+        "public_references": "Fiction : travail original pour le test.",
         "expected_version": 2,
     }
     saved = await client.put(path + "/translations/fr", headers=editor.headers, json=content)
@@ -381,6 +384,7 @@ async def test_http_multilingual_edit_restore_and_revisions(
             "title": "Acces a l'eau",
             "excerpt": "Enquete locale",
             "body": "Article redige",
+            "public_references": "Fiction : travail original pour le test.",
         },
     )
     assert created.status_code == 201 and created.headers["cache-control"] == "no-store"
@@ -400,6 +404,7 @@ async def test_http_multilingual_edit_restore_and_revisions(
             "title": "Akse ak dlo",
             "excerpt": "Anket lokal",
             "body": "Atik an kreyol",
+            "public_references": "Fiction : travail original pour le test.",
         },
     )
     assert added.status_code == 201 and added.json()["languages"] == ["fr", "ht"]
@@ -413,6 +418,7 @@ async def test_http_multilingual_edit_restore_and_revisions(
             "title": "Water access",
             "excerpt": "Local investigation",
             "body": "Article in English",
+            "public_references": "Fiction : travail original pour le test.",
         },
     )
     assert english.status_code == 201 and english.json()["version"] == 3
@@ -425,6 +431,7 @@ async def test_http_multilingual_edit_restore_and_revisions(
             "title": "Change",
             "excerpt": "X",
             "body": "X",
+            "public_references": "Fiction : travail original pour le test.",
         },
     )
     assert stale.status_code == 409
@@ -437,6 +444,7 @@ async def test_http_multilingual_edit_restore_and_revisions(
             "title": "Change",
             "excerpt": "X",
             "body": "Change",
+            "public_references": "Fiction : travail original pour le test.",
         },
     )
     assert updated.status_code == 200 and updated.json()["version"] == 4
@@ -496,6 +504,7 @@ async def test_http_editorial_access_and_untrusted_author_or_status_fields(
             "title": "X",
             "excerpt": "X",
             "body": "X",
+            "public_references": "Fiction : travail original pour le test.",
             "status": "published",
             "created_by": str(actors.admin.principal.user_id),
         },
@@ -530,6 +539,7 @@ async def test_http_editorial_validates_languages_slugs_and_empty_text(
             "title": "X",
             "excerpt": "X",
             "body": "X",
+            "public_references": "Fiction : travail original pour le test.",
             **invalid,
         },
     )
@@ -580,6 +590,7 @@ async def test_http_workflow_and_public_multilingual_content(
             "title": "Akse ak dlo",
             "excerpt": "Anket lokal",
             "body": "Atik an kreyol",
+            "public_references": "Fiction : travail original pour le test.",
         },
     )
     assert added.status_code == 201
@@ -663,6 +674,9 @@ async def test_http_workflow_and_public_multilingual_content(
         "locality",
         "continent",
         "available_languages",
+        "body_document",
+        "public_references",
+        "references_document",
         "author_display_name",
         "public_updated_at",
         "publication_date_is_estimated",
@@ -815,6 +829,7 @@ async def test_three_geographic_scopes_can_be_published_and_filtered(
             "title": f"Article geographique {index}",
             "excerpt": "Essai de classement",
             "body": "Contenu de test",
+            "public_references": "Fiction : travail original pour le test.",
             "geographic_scope": scope,
             "category": category,
             "topics": ["environnement"],

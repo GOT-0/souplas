@@ -41,6 +41,16 @@ def content_fingerprint(snapshot: dict[str, Any], language: str) -> str:
             key=lambda m: (m["position"], str(m["media_id"])),
         ),
     }
-    return hashlib.sha256(
+    base = hashlib.sha256(
         json.dumps(payload, sort_keys=True, ensure_ascii=True).encode()
+    ).hexdigest()
+    enriched = {
+        "v": 2,
+        "base": base,
+        "body_document": translation.get("body_document"),
+        "public_references": translation.get("public_references", ""),
+        "references_document": translation.get("references_document"),
+    }
+    return hashlib.sha256(
+        json.dumps(enriched, sort_keys=True, ensure_ascii=True).encode()
     ).hexdigest()

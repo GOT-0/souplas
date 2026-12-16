@@ -241,6 +241,73 @@ et tester régulièrement leur restauration.
 Ne jamais utiliser docker compose down -v
 sur l'environnement de production.
 
+### Essai local de sauvegarde et restauration
+
+Depuis la racine du dépôt, avec le service `db` démarré et la configuration de
+développement habituelle :
+
+```powershell
+uv run python scripts/verify_local_backup.py
+```
+
+L'outil accepte uniquement la base locale `souplas` avec l'utilisateur
+`souplas`. Il vérifie que le service Docker et la connexion configurée ciblent
+le même cluster PostgreSQL. Il lit le schéma applicatif `public` dans un
+instantané cohérent, produit une archive PostgreSQL au format personnalisé et
+une archive des médias, puis restaure dans une nouvelle base temporaire non
+servie par l'application. La base du site n'est jamais remplacée.
+
+Les extensions et leurs versions sont recréées avant la restauration. Le schéma
+`public`, déjà présent dans la base vierge, n'est pas recréé ; toutes ses tables,
+données, fonctions et protections applicatives sont restaurées. Les empreintes
+de lignes, colonnes, contraintes, index, fonctions, déclencheurs et séquences
+sont comparées, ainsi que la tête Alembic et les fichiers médias. Une
+normalisation limitée reconnaît la réécriture équivalente des tableaux de
+chaînes par PostgreSQL. Les autres différences font échouer le contrôle.
+Les messages de contact présents sont déchiffrés en mémoire avec la clé
+existante, sans enregistrer leur texte. La base temporaire, la liste de
+restauration copiée dans le conteneur et les médias extraits sont nettoyés après
+l'essai.
+
+Les archives et `manifest.json` restent dans `.tmp/backups/<horodatage>-<id>/`,
+ignoré par Git. Ce répertoire contient des données privées : le conserver dans
+un espace protégé et ne pas le joindre à une revue de code. Les fichiers de
+configuration et les clés ne sont ni copiés ni imprimés par l'outil. Prévoir
+leur sauvegarde sécurisée séparée, notamment `AUTH_ENCRYPTION_KEY` ; les
+archives de données seules ne permettent pas de récupérer les secrets.
+
+Essai réussi le 16 décembre 2026 : tête `0030_editorial_contact`, 55 tables,
+1 325 lignes et 8 fichiers médias comparés après restauration. Aucun message
+de contact n'était présent dans cette sauvegarde ; le parcours de réception et
+de déchiffrement est couvert séparément par les tests de contact. Aucune base
+temporaire de cet essai ne subsiste. Cette vérification locale ne remplace pas
+l'essai des sauvegardes du VPS, de leurs propriétaires et de leurs droits.
+
+### Ordre de livraison et reprise
+
+1. Soumettre la branche à la revue, valider la CI et effectuer la recette
+   décrite dans `EDITORIAL.md`. Relever le commit, la tête Alembic et les images
+   actuellement en service ; ne fusionner et déployer qu'après validation.
+2. Prévoir la fenêtre de maintenance, sauvegarder PostgreSQL, les médias et les
+   secrets, puis tester la restauration de **cette sauvegarde** dans un
+   environnement isolé. Confirmer que la clé permet de lire les contacts.
+3. Construire le web et l'API compatibles avec le même commit. Appliquer les
+   migrations successives jusqu'à `0030_editorial_contact`, puis démarrer les
+   services. Vérifier `alembic current`, l'absence d'écart avec le schéma attendu
+   et la disponibilité de l'API avant de rouvrir le trafic.
+4. Contrôler l'accueil, un ancien article dans chaque langue disponible, les
+   médias, les dates et URL, la connexion des rôles, une publication fictive
+   confirmée et la réception d'un contact dans la file privée. Vérifier que les
+   brouillons restent privés et que l'audience ne compte pas l'espace rédaction.
+5. Si une reprise devient nécessaire après migration, arrêter les écritures et
+   conserver l'état en échec pour diagnostic. Restaurer la base, les médias et
+   les secrets du **même point de sauvegarde** dans un environnement de reprise,
+   avec le code compatible avec sa révision ; vérifier les contrôles précédents
+   avant de basculer. Les migrations de conservation refusent un retour arrière
+   destructeur : ne pas tenter de supprimer les historiques pour revenir à une
+   ancienne version. Les écritures postérieures au point restauré exigent une
+   décision de reprise explicite.
+
 ## 13. Messagerie
 
 Configurer les variables SMTP avec un fournisseur

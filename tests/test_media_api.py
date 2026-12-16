@@ -107,7 +107,15 @@ async def test_http_media_import_preview_attach_publish_and_withdraw(
     for suffix, actor, body in (
         ("submit", actors.editor, {"expected_version": 3}),
         ("review", actors.admin, {"expected_version": 4, "decision": "approve"}),
-        ("publish", actors.super_admin, {"expected_version": 5}),
+        (
+            "publish",
+            actors.super_admin,
+            {
+                "expected_version": 5,
+                "confirm_publication": True,
+                "selections": [{"language": "fr", "approved_version": 5}],
+            },
+        ),
     ):
         assert (
             await client.post(editorial + "/" + suffix, headers=actor.headers, json=body)

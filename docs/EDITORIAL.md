@@ -441,6 +441,41 @@ Les reponses portent `Cache-Control: no-store` pour ne pas conserver une version
 retiree dans le cache HTTP du client. Le site Next.js utilise cette API pour
 afficher les articles et la une.
 
+## Recette manuelle, un parcours à la fois
+
+Utiliser des articles fictifs dans l'environnement local, et des comptes
+distincts Rédacteur, Admin et Super Admin. Prévoir un traducteur pour les
+attributions et un lecteur pour les contrôles publics. Une personne ayant
+contribué au contenu ne peut pas en assurer l'approbation indépendante ; le
+compte qui relit doit donc être différent. Garder une fenêtre privée pour le
+site public et noter l'identifiant, les URL, les versions et les dates du cas
+test. Chaque ligne ci-dessous se réalise et se confirme avant la suivante.
+
+| Étape | Compte et action | Résultat à vérifier |
+|---|---|---|
+| 1. Brouillon direct | Rédacteur : **Rédaction → Nouvel article**, titre « Recette finale SouPlas », langue FR, puis créer. Revenir aux publications et reprendre la fiche. | Le titre et la langue suffisent ; le brouillon est retrouvé, absent du site public. Une soumission sans classement, résumé, corps ou références est refusée. |
+| 2. Rédaction enrichie | Compléter le classement, le résumé, le corps et les références publiques. Essayer titre, gras, liste, citation, lien et tableau ; insérer une image de la médiathèque avec alternative, légende et crédit, puis ouvrir l'aperçu. | Mise en forme et image au bon endroit ; lien utilisable, références visibles ; aucune note privée du Reporting. L'aperçu représente le contenu saisi. |
+| 3. Enregistrement | Modifier le corps, attendre la sauvegarde, recharger. Enregistrer de nouveau sans modification. Ouvrir ensuite deux onglets, enregistrer dans le premier, puis modifier dans le second. | Texte conservé, pas de révision supplémentaire sans changement. Le second onglet signale le conflit et permet de récupérer la saisie ou de recharger ; il n'écrase pas silencieusement le travail du premier. |
+| 4. Relecture | Rédacteur : soumettre. Autre Admin : demander une correction motivée. Rédacteur : corriger et soumettre ; Admin : approuver. Sur un autre article fictif, tester le refus motivé puis sa réouverture par le Super Admin. | États, motifs, notifications et liens cohérents. Les révisions soumises restent consultables. Le rédacteur et un Admin contributeur ne peuvent pas approuver leur propre travail. Le refus sort de la file active. |
+| 5. Traductions | Admin : attribuer EN puis HT depuis l'original approuvé. Traducteur : ouvrir sa langue, compléter titre, résumé, corps et références, soumettre. Autre Admin : approuver chaque langue. | Source et version de référence visibles. Le traducteur n'altère ni l'original ni le classement et n'accède pas au travail non attribué. Chaque langue a sa décision et son historique. |
+| 6. Mise en ligne choisie | Super Admin : ouvrir **Mise en ligne**, comparer titres, signatures, classement et révisions. Sélectionner FR et EN. Cocher la confirmation, modifier la sélection, puis confirmer à nouveau et publier FR/EN. | FR obligatoire à la première publication, confirmation remise à zéro après changement. FR et EN publics, HT privé. Les versions affichées correspondent aux révisions approuvées choisies. L'Admin ne peut pas publier. |
+| 7. Ajout d'une langue | Super Admin : publier HT seul depuis la même fiche. Ouvrir les trois URL publiques et changer de langue depuis le lecteur. | HT devient public ; texte, URL et dates FR/EN inchangés. Chaque langue sert son texte, sa signature, ses références et ses médias approuvés. |
+| 8. Correction en ligne | Rouvrir l'original, modifier le texte et la signature, vérifier le site avant validation. Soumettre, faire approuver par une autre personne, puis publier seulement FR. | Ancienne version publique pendant le travail. Après publication, même URL et première date ; « Mis à jour le » apparaît pour la modification publique FR. EN/HT conservent leurs contenus et dates ; le besoin de réexamen est signalé. |
+| 9. Une et filtres | Admin : **Publications → Gérer la une**. Essayer un, deux, trois titres, changer l'ordre, rechercher un ancien titre, puis revenir au mode automatique. Tester les filtres des pages Articles, Actualités et Rubriques. | Nombre et ordre respectés ; quatrième titre indisponible. Retrouver un ancien article hors première page. Selon le périmètre : département, aucun champ géographique, ou continent/pays. Paramètres incompatibles effacés, dates validées, réinitialisation et filtres mobiles utilisables. |
+| 10. Audience et réactions | Depuis le site public, ouvrir un article et une autre page ; consulter **Administration → Statistiques** puis l'audience de l'article. Ajouter une mention J'aime ou un commentaire avec le lecteur. | Compter les pages publiques et les vues d'articles séparément ; retrouver le titre, la langue et la version. Totaux et courbe cohérents avec les filtres ; J'aime/commentaires restent des compteurs distincts. Les pages privées ne créent pas de vues publiques. |
+| 11. Contact | Lecteur : depuis l'article, ouvrir **Contacter la rédaction**, envoyer un message fictif identifiable et noter la référence. Admin : ouvrir **Messages à la rédaction**, le marquer traité puis le remettre à traiter. | Référence d'article préremplie, reçu affiché, même message dans la file privée, historique des états conservé. Le lecteur et le rédacteur sans droit contact ne peuvent pas ouvrir la file. Répéter dans les éditions HT et EN ; aucun email de réponse automatique n'est attendu. |
+| 12. Retrait et reprise | Sur l'article fictif épinglé, Admin : demander un retrait. Super Admin : refuser avec motif, puis accepter une nouvelle demande. Consulter l'archive, rouvrir, faire valider et republier. | La demande seule laisse le texte public et épinglé. L'acceptation retire les langues publiques et l'épinglage, en conservant motifs, révisions, réactions et audience. Republication avec mêmes identifiants, URL et premières dates. |
+| 13. Exception personnelle | Super Admin : créer un autre article fictif complet, lire le récapitulatif de **Publication directe exceptionnelle**, fournir un motif et confirmer. | Publication possible pour son propre article ; motif, approbation exceptionnelle et publication tracés. Sans confirmation ou motif, l'opération est refusée. |
+
+Répéter les écrans principaux sur téléphone, tablette et ordinateur : menus,
+formulaires, clavier, mise en ligne, lecture et contact. Signaler le texte exact
+de toute erreur avec l'étape et le rôle utilisés. Les limites de débit du
+contact se testent en dernier pour ne pas bloquer les premiers envois.
+Les essais automatisés complètent cette recette pour les accès API interdits,
+les conflits simultanés, la sécurité des documents et les annulations de
+transactions ; ils ne dispensent pas de vérifier les comptes et données réels
+de l'environnement destiné au déploiement.
+
 ## Verification
 
 ### Signature éditoriale et dates publiques (0028)
@@ -686,17 +721,30 @@ du parcours MVP et du reçu d'audience. Le test navigateur contre l'API réelle
 passe également : sélection FR/EN, ajout HT ultérieur, dates conservées,
 confirmation remise à zéro, droits d'accès et exception du Super Admin. Les
 captures ont été inspectées ; les largeurs 320, 390, 768 et 1280 sont vérifiées.
-Les scénarios web workspace et editorial-history passent sur la compilation
-de ce lot. Le plugin Browser est absent ; Playwright et Edge sans interface
-ont été utilisés.
+Les six scénarios web smoke, workspace, reader, editorial-history, operations
+et newsletter passent sur la compilation de ce lot. Le plugin Browser est
+absent ; Playwright et Edge sans interface ont été utilisés.
 
 La suite générale lancée sur l'état précédant ce dernier lot s'est achevée avec
 491 tests réussis, un test navigateur optionnel ignoré et une erreur de connexion
 PostgreSQL avant l'initialisation d'un test. Ce test a été relancé avec succès.
-Les tests touchés par les nouveaux contrats ont été rejoués sur le code final
-dans les 14 contrôles ciblés ci-dessus ; une seconde exécution intégrale de la
-suite sur ce dernier commit n'a pas été effectuée. Les essais de restauration
-et les contrôles de production restent à réaliser avant déploiement.
+Une nouvelle exécution complète a ensuite été lancée sur le lot de sélection.
+Elle a révélé quatre scénarios HTTP utilisant encore l'ancien contrat de
+publication : classement public, trois périmètres géographiques, recherche et
+publication de médias. Ils exigent désormais la confirmation et la révision
+exacte d'approbation ; les quatre reprises ciblées passent. Les six tests de
+l'outil de sauvegarde passent également : archives corrompues, chemins de
+restauration, préservation des médias sources, environnement autorisé et
+normalisation limitée des définitions PostgreSQL. Le résultat final de cette
+nouvelle exécution complète est encore en attente.
+
+L'essai local de sauvegarde et de restauration de PostgreSQL et des médias a
+réussi le 16 décembre 2026 : 55 tables, 1 325 lignes, 8 fichiers médias, schéma
+et tête Alembic comparés. Aucun secret de configuration n'a été copié ; les
+archives privées restent hors Git. La base temporaire a été nettoyée. Voir
+`DEPLOIEMENT_VPS.md` pour la commande reproductible et les limites de cet essai.
+Les vérifications des sauvegardes et des services de production restent à
+réaliser lors de la livraison.
 
 Avant une mise en production, suivre la sauvegarde PostgreSQL et médias, l'essai
 de restauration, l'ordre de migration et les contrôles après déploiement de

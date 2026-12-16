@@ -778,7 +778,15 @@ async def test_public_taxonomy_filters_use_approved_snapshot(
     for expected_version, endpoint, actor, body in (
         (2, "submit", actors.editor, {}),
         (3, "review", actors.admin, {"decision": "approve"}),
-        (4, "publish", actors.super_admin, {}),
+        (
+            4,
+            "publish",
+            actors.super_admin,
+            {
+                "confirm_publication": True,
+                "selections": [{"language": "fr", "approved_version": 4}],
+            },
+        ),
     ):
         response = await client.post(
             path + "/" + endpoint,
@@ -860,7 +868,15 @@ async def test_three_geographic_scopes_can_be_published_and_filtered(
         for version, action, actor, extra in (
             (1, "submit", actors.editor, {}),
             (2, "review", actors.admin, {"decision": "approve"}),
-            (3, "publish", actors.super_admin, {}),
+            (
+                3,
+                "publish",
+                actors.super_admin,
+                {
+                    "confirm_publication": True,
+                    "selections": [{"language": "fr", "approved_version": 3}],
+                },
+            ),
         ):
             response = await client.post(
                 f"{path}/{action}",
@@ -907,7 +923,15 @@ async def test_public_search_matches_accented_text_and_returns_cards(
     for version, endpoint, actor, payload in (
         (2, "submit", actors.editor, {}),
         (3, "review", actors.admin, {"decision": "approve"}),
-        (4, "publish", actors.super_admin, {}),
+        (
+            4,
+            "publish",
+            actors.super_admin,
+            {
+                "confirm_publication": True,
+                "selections": [{"language": "fr", "approved_version": 4}],
+            },
+        ),
     ):
         response = await client.post(
             path + "/" + endpoint,

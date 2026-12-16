@@ -4,6 +4,7 @@ import { requireMe } from '@/lib/workspace'
 import { PageHead } from './workspace-ui'
 
 const cards = [
+  { permission: 'contact.read', href: '/redaction/contacts', label: 'Messages à la rédaction', description: 'Recevoir et traiter les messages et demandes de correction des lecteurs.', index: '08' },
   { permission: 'reporting.propose', href: '/redaction/propositions', label: 'Propositions', description: 'Soumettre des idées de sujets et suivre leur décision.', index: '01' },
   { permission: 'reporting.read_own', href: '/redaction/rapports', label: 'Rapports', description: 'Rédiger des enquêtes à partir des sujets acceptés.', index: '02' },
   { permission: 'publications.read', href: '/redaction/publications', label: 'Publications', description: 'Préparer les versions linguistiques, relire et publier.', index: '03' },

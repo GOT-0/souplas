@@ -13,6 +13,7 @@ from souplas.models import (
     AdvertisementEvent,
     AuthEvent,
     CommentEvent,
+    ContactEvent,
     MediaEvent,
     NewsletterCampaignEvent,
     NewsletterSubscriberEvent,
@@ -47,6 +48,14 @@ class AuditService:
                 raise AnalyticsError()
             sources: list[Any] = []
             for model, name, kind, entity, actor, version in (
+                (
+                    ContactEvent,
+                    "contact",
+                    "contact_message",
+                    ContactEvent.message_id,
+                    ContactEvent.actor_id,
+                    ContactEvent.version,
+                ),
                 (
                     AuthEvent,
                     "auth",

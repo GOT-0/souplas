@@ -15,6 +15,7 @@ from souplas.domains.community.guest import GuestCommunityService
 from souplas.domains.community.likes import PublicationLikeService
 from souplas.domains.community.public import PublicCommunityService
 from souplas.domains.community.service import CommunityService
+from souplas.domains.contact.service import ContactService
 from souplas.domains.editorial.homepage import HomepageSelectionService
 from souplas.domains.editorial.public import PublicPublicationService
 from souplas.domains.editorial.service import EditorialService
@@ -32,6 +33,13 @@ def get_auth_service(session: DatabaseSession) -> AuthService:
 
 
 AuthDomain = Annotated[AuthService, Depends(get_auth_service)]
+
+
+def get_contact_service(auth: AuthDomain) -> ContactService:
+    return ContactService(auth)
+
+
+ContactDomain = Annotated[ContactService, Depends(get_contact_service)]
 
 
 def get_reporting_service(auth: AuthDomain) -> ReportingService:

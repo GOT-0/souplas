@@ -5,6 +5,7 @@ from souplas.api.routes import (
     analytics,
     auth,
     community,
+    contact,
     editorial,
     health,
     identity,
@@ -21,6 +22,8 @@ api_router.include_router(auth.avatar_router, prefix="/auth", tags=["auth"])
 api_router.include_router(identity.router, prefix="/identity", tags=["identity"])
 api_router.include_router(reporting.router, prefix="/reporting", tags=["reporting"])
 api_router.include_router(editorial.router, prefix="/editorial", tags=["editorial"])
+api_router.include_router(contact.router, prefix="/contact", tags=["contact"])
+api_router.include_router(contact.editorial_router, prefix="/editorial/contacts", tags=["contact"])
 api_router.include_router(publications.router, prefix="/publications", tags=["publications"])
 api_router.include_router(media.router, prefix="/media", tags=["media"])
 api_router.include_router(community.router, prefix="/community", tags=["community"])

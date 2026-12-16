@@ -252,3 +252,22 @@ Activer le worker :
 
 Sans SMTP, les emails de vérification et de
 récupération de compte ne peuvent pas être envoyés.
+
+Le formulaire « Contacter la rédaction » utilise une file privée PostgreSQL,
+consultable dans **Rédaction → Messages à la rédaction** par l'Admin et le Super
+Admin. La réception de ces messages fonctionne sans SMTP. Un changement d'état
+dans la file ne transmet pas de réponse électronique.
+
+Pour livrer le lot contact, sauvegarder la base et la clé
+`AUTH_ENCRYPTION_KEY`, appliquer `0030_editorial_contact` après les migrations
+précédentes, puis démarrer l'API et le web compatibles. Conserver la même clé :
+elle est nécessaire pour lire les coordonnées et les messages chiffrés, y
+compris après restauration. Le retour arrière de cette migration est refusé
+pour préserver les messages et leur historique.
+
+Après déploiement, envoyer un message de contrôle identifiable depuis un article
+public, vérifier sa référence de réception, le retrouver dans la file privée,
+puis le marquer comme traité. Vérifier aussi qu'un compte lecteur ou rédacteur
+sans `contact.read` ne peut pas ouvrir la file. Effectuer l'essai de restauration
+de la sauvegarde et de la clé dans un environnement isolé, jamais sur la base en
+service. Ces contrôles de production restent à effectuer lors du déploiement.

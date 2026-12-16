@@ -484,6 +484,77 @@ simulés a été renforcé pour éviter leur maintien en mémoire après les tes
 La suite Python générale a été interrompue avant le changement de schéma du
 lot contact suivant ; son résultat complet reste à obtenir sur le schéma final.
 
+### Engagement éditorial et contact rédaction (0030)
+
+Le lecteur retrouve « Notre engagement éditorial » après les sources de chaque
+article, en français, créole ou anglais. « Contacter la rédaction » ouvre le
+formulaire de la même langue avec la référence de l'article. La page contact
+générale reste également utilisable sans connexion. Elle demande le nom, l'email,
+l'objet et un message de 10 à 10 000 caractères, puis affiche une référence de
+réception. Aucun délai de réponse n'est promis.
+
+La référence d'article est résolue côté serveur depuis la version publique de
+la langue concernée. Le titre, le slug et la révision publique sont conservés
+au moment de l'envoi ; une correction ou un retrait ultérieur ne modifie pas
+le message reçu. Un brouillon, une langue absente ou un identifiant inconnu ne
+peut pas être utilisé pour créer une référence. Le formulaire reste disponible
+en contact général si son lien d'article n'est plus valable.
+
+La migration `0030_editorial_contact` crée `contact_messages` et `contact_events`.
+Les coordonnées, le contenu et le contexte sont chiffrés avec
+`AUTH_ENCRYPTION_KEY`. La clé existante doit être conservée et sauvegardée avec
+les autres secrets d'exploitation pour permettre une restauration. Les limites
+réutilisent les clés hachées du dispositif existant : cinq tentatives par adresse
+réseau et trois par email sur une heure, y compris les nouvelles tentatives.
+Un champ leurre complète la limitation. Le même `request_id` avec les mêmes
+champs renvoie la même référence sans doubler le message ; sa réutilisation avec
+d'autres champs est refusée.
+
+Les droits `contact.read` et `contact.manage` sont accordés à l'Admin et au Super
+Admin. Ils ouvrent **Rédaction → Messages à la rédaction**, puis choisissent
+« À traiter », « Traités » ou « Tous les messages ». La fiche présente les
+coordonnées fournies par l'expéditeur, le message et le contexte de l'article.
+« Marquer comme traité » ou « Remettre à traiter » exige la version attendue et
+conserve un événement avec l'acteur et la date. Une opération sans changement
+ne crée pas de version. Ces actions ne transmettent aucun email ; une réponse
+peut être préparée séparément à partir des coordonnées indiquées. Les lecteurs,
+reporters, rédacteurs et traducteurs n'obtiennent pas ces accès par défaut.
+
+Les routes sont `POST /api/v1/contact/messages` pour la réception publique et
+`GET /api/v1/editorial/contacts`, `GET/PUT /api/v1/editorial/contacts/{id}` pour
+la file privée. L'API publique renvoie seulement la référence de réception.
+Les contenus ne sont jamais copiés dans les publications, les commentaires ni
+le journal d'audit. Celui-ci expose le domaine `contact` avec l'action et les
+identifiants, sans le texte ni l'email. Les gardes PostgreSQL empêchent la
+réécriture des contenus et des événements. La migration refuse leur suppression
+par un retour arrière : suivre `DEPLOIEMENT_VPS.md` pour les sauvegardes et la
+restauration dans un environnement isolé.
+
+Les tests `test_contact.py` couvrent réception HTTP, chiffrement, droits, conflit,
+répétition, retrait d'article, limites et historique. Le test navigateur réel
+utilise une API et un schéma PostgreSQL isolés, sans créer de message dans les
+tables publiques du projet. Après la compilation de `web/`, il se lance ainsi :
+
+```powershell
+$env:SOUPLAS_TEST_DATABASE = "1"
+$env:SOUPLAS_TEST_CONTACT_BROWSER = "1"
+uv run pytest tests/test_contact_browser.py
+Remove-Item Env:SOUPLAS_TEST_CONTACT_BROWSER
+Remove-Item Env:SOUPLAS_TEST_DATABASE
+```
+
+Validation locale du contact : les 13 tests ciblés (dont le contrôle de la tête
+Alembic) et le parcours navigateur contre l'API réelle passent. Ruff, mypy,
+TypeScript, la compilation web et `alembic check` passent également. Les captures
+du formulaire et de la file privée ont été inspectées sur ordinateur et mobile.
+Les six scénarios web smoke, workspace, reader, editorial-history, operations et
+newsletter passent sur la compilation finale. Le scénario workspace a été
+relancé avec succès après une interruption de capture liée au manque d'espace
+disque ; seul le cache de compilation généré a été supprimé. Le plugin Browser
+n'est pas disponible dans cette session : Playwright et Edge sans interface ont
+été utilisés, avec une véritable API pour le parcours de contact. La suite
+Python générale reste en cours avant la validation globale du dépôt.
+
 ### Filtres publics
 
 Les pages Articles, Actualités et Rubriques partagent le même formulaire et le

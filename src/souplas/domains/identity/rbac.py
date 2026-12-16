@@ -59,6 +59,8 @@ class PermissionCode(StrEnum):
     ADVERTISING_MANAGE = "advertising.manage"
     ANALYTICS_READ = "analytics.read"
     AUDIT_READ = "audit.read"
+    CONTACT_READ = "contact.read"
+    CONTACT_MANAGE = "contact.manage"
 
 
 class PermissionDenied(Exception):

@@ -165,7 +165,15 @@ class OverviewResponse(BaseModel):
 
 
 AuditDomain = Literal[
-    "identity", "auth", "reporting", "editorial", "media", "community", "newsletter", "advertising"
+    "identity",
+    "auth",
+    "reporting",
+    "editorial",
+    "media",
+    "community",
+    "newsletter",
+    "advertising",
+    "contact",
 ]
 
 

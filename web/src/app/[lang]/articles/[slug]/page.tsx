@@ -1,4 +1,5 @@
 import { RichText } from '@/components/rich-text'
+import { EditorialCommitment } from '@/components/editorial-commitment'
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -121,6 +122,7 @@ export default async function ArticlePage({ params, searchParams }: Props) {
           {!article.body_document && remaining.map((item) => <MediaFigure key={item.media_id} media={item} />)}
         </div>
         {article.public_references?.trim() && <section className="article-references"><h2>{lang === 'en' ? 'Sources and credits' : lang === 'ht' ? 'Sous ak kredi' : 'Sources et crédits'}</h2><RichText document={article.references_document} text={article.public_references} /></section>}
+        <EditorialCommitment language={lang} slug={slug} />
       </article>
       <section className="article-actions" id="article-actions" aria-label={lang === 'ht' ? 'Patisipasyon ak pataj' : lang === 'en' ? 'Reactions and sharing' : 'Réactions et partage'}>
         {likesAvailable ? <ArticleLike language={lang} publicationId={article.id} initialCount={likeCount} initialLiked={liked} /> : <span>{lang === 'en' ? 'Likes are temporarily unavailable.' : lang === 'ht' ? 'Mansyon renmen yo pa disponib kounye a.' : 'Les mentions J’aime sont momentanément indisponibles.'}</span>}

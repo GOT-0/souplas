@@ -18,6 +18,7 @@ from souplas.models.community import (
     PublicationLike,
     ReportEvent,
 )
+from souplas.models.contact import ContactEvent, ContactMessage
 from souplas.models.editorial import (
     Country,
     HaitiDepartment,
@@ -51,6 +52,8 @@ from souplas.models.reporting import (
 )
 
 __all__ = [
+    "ContactMessage",
+    "ContactEvent",
     "Advertisement",
     "AdvertisementEvent",
     "AnalyticsDailyCount",
@@ -106,6 +109,7 @@ __all__ = [
 # Global audit browsing uses a time index on each historical source.
 
 for _event in (
+    ContactEvent,
     AuthEvent,
     ReportingEvent,
     PublicationEvent,

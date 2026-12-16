@@ -6,6 +6,7 @@ from souplas.domains.advertising.errors import AdvertisingError
 from souplas.domains.analytics.errors import AnalyticsError
 from souplas.domains.auth.errors import AuthError, RateLimited
 from souplas.domains.community.errors import CommunityError
+from souplas.domains.contact.errors import ContactError
 from souplas.domains.editorial.errors import EditorialError
 from souplas.domains.identity.rbac import (
     IdentityNotFound,
@@ -19,6 +20,10 @@ from souplas.domains.reporting.errors import ReportingError
 
 
 def install_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(ContactError)
+    async def contact_error(_: Request, exc: ContactError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+
     @app.exception_handler(AdvertisingError)
     @app.exception_handler(AnalyticsError)
     async def operational_error(_: Request, exc: AdvertisingError | AnalyticsError) -> JSONResponse:

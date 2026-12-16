@@ -728,15 +728,22 @@ absent ; Playwright et Edge sans interface ont été utilisés.
 La suite générale lancée sur l'état précédant ce dernier lot s'est achevée avec
 491 tests réussis, un test navigateur optionnel ignoré et une erreur de connexion
 PostgreSQL avant l'initialisation d'un test. Ce test a été relancé avec succès.
-Une nouvelle exécution complète a ensuite été lancée sur le lot de sélection.
-Elle a révélé quatre scénarios HTTP utilisant encore l'ancien contrat de
+Une nouvelle exécution complète sur le lot de sélection s'est achevée en
+45 min 46 s avec **498 tests réussis, 2 tests navigateur optionnels ignorés et
+4 échecs**. Ces quatre scénarios HTTP utilisaient encore l'ancien contrat de
 publication : classement public, trois périmètres géographiques, recherche et
 publication de médias. Ils exigent désormais la confirmation et la révision
 exacte d'approbation ; les quatre reprises ciblées passent. Les six tests de
 l'outil de sauvegarde passent également : archives corrompues, chemins de
 restauration, préservation des médias sources, environnement autorisé et
-normalisation limitée des définitions PostgreSQL. Le résultat final de cette
-nouvelle exécution complète est encore en attente.
+normalisation limitée des définitions PostgreSQL. La reprise groupée de ces
+quatre scénarios et des six tests de sauvegarde sur `f97eb93` donne **10 tests
+réussis en 33,89 s**. Les deux tests navigateur
+optionnels (contact et sélection de publication) ont été exécutés séparément
+avec succès contre une véritable API. Le code applicatif n'a pas changé
+pendant cette validation ; seuls les quatre scénarios HTTP ont été adaptés et
+l'outil de sauvegarde avec ses tests a été ajouté. La suite entière n'a pas
+été relancée après ces ajustements de tests.
 
 L'essai local de sauvegarde et de restauration de PostgreSQL et des médias a
 réussi le 16 décembre 2026 : 55 tables, 1 325 lignes, 8 fichiers médias, schéma

@@ -319,7 +319,11 @@ async def test_direct_article_can_resume_a_partial_draft_and_submit_without_repo
         json={"expected_version": 5, "decision": "approve"},
     )
     assert reviewed.status_code == 200
-    release = {"expected_version": reviewed.json()["version"]}
+    release = {
+        "expected_version": reviewed.json()["version"],
+        "confirm_publication": True,
+        "selections": [{"language": "fr", "approved_version": reviewed.json()["version"]}],
+    }
     assert (
         await client.post(path + "/publish", headers=reporting_actors.admin.headers, json=release)
     ).status_code == 403
@@ -614,11 +618,23 @@ async def test_http_workflow_and_public_multilingual_content(
     )
     assert reviewed.status_code == 200 and reviewed.json()["version"] == 4
     denied = await client.post(
-        path + "/publish", headers=actors.editor.headers, json={"expected_version": 4}
+        path + "/publish",
+        headers=actors.editor.headers,
+        json={
+            "expected_version": 4,
+            "confirm_publication": True,
+            "selections": [{"language": "fr", "approved_version": 4}],
+        },
     )
     assert denied.status_code == 403
     published = await client.post(
-        path + "/publish", headers=actors.super_admin.headers, json={"expected_version": 4}
+        path + "/publish",
+        headers=actors.super_admin.headers,
+        json={
+            "expected_version": 4,
+            "confirm_publication": True,
+            "selections": [{"language": "fr", "approved_version": 4}],
+        },
     )
     assert published.status_code == 200 and published.json()["published_version"] == 4
     french = await client.get(public_path + "/fr/acces-eau")
@@ -650,7 +666,7 @@ async def test_http_workflow_and_public_multilingual_content(
     published_translation = await client.post(
         path + "/translations/ht/publish",
         headers=actors.super_admin.headers,
-        json={"expected_version": 8},
+        json={"expected_version": 8, "approved_version": 7, "confirm_publication": True},
     )
     assert published_translation.status_code == 200
     french = await client.get(public_path + "/fr/acces-eau")

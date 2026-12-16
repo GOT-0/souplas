@@ -17,16 +17,20 @@ from souplas.schemas.editorial import (
     Language,
     PublicationAction,
     PublicationCreate,
+    PublicationPublish,
+    PublicationReleasePlan,
     PublicationResponse,
     PublicationRestore,
     PublicationReview,
     PublicationStatus,
     PublicationSummary,
+    ReleaseSelection,
     RevisionResponse,
     SignatureUpdate,
     TaxonomyUpdate,
     TranslationAssignment,
     TranslationCreate,
+    TranslationPublish,
     TranslationResponse,
     TranslationReview,
     TranslationUpdate,
@@ -270,12 +274,20 @@ async def review_translation(
 async def publish_translation(
     publication_id: uuid.UUID,
     language: Language,
-    body: VersionInput,
+    body: TranslationPublish,
     service: EditorialDomain,
     principal: CurrentPrincipal,
 ) -> PublicationResponse:
-    return await service.publish_translation(
-        principal, publication_id, language, body.expected_version
+    return await service.release(
+        principal,
+        publication_id,
+        PublicationPublish(
+            expected_version=body.expected_version,
+            confirm_publication=body.confirm_publication,
+            selections=[
+                ReleaseSelection(language=language, approved_version=body.approved_version)
+            ],
+        ),
     )
 
 
@@ -397,11 +409,20 @@ async def review(
 @router.post("/publications/{publication_id}/publish", response_model=PublicationResponse)
 async def publish(
     publication_id: uuid.UUID,
-    body: VersionInput,
+    body: PublicationPublish,
     service: EditorialDomain,
     principal: CurrentPrincipal,
 ) -> PublicationResponse:
-    return await service.publish(principal, publication_id, body.expected_version)
+    return await service.release(principal, publication_id, body)
+
+
+@router.get("/publications/{publication_id}/release-plan", response_model=PublicationReleasePlan)
+async def release_plan(
+    publication_id: uuid.UUID,
+    service: EditorialDomain,
+    principal: CurrentPrincipal,
+) -> PublicationReleasePlan:
+    return await service.release_plan(principal, publication_id)
 
 
 @router.post("/publications/{publication_id}/direct-publish", response_model=PublicationResponse)

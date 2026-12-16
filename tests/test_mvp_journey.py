@@ -200,14 +200,22 @@ async def test_account_to_publication_and_immediate_reader_comment(
     denied = await client.post(
         editorial + f"/{article_id}/publish",
         headers=admin,
-        json={"expected_version": reviewed.json()["version"]},
+        json={
+            "expected_version": reviewed.json()["version"],
+            "confirm_publication": True,
+            "selections": [{"language": "fr", "approved_version": reviewed.json()["version"]}],
+        },
     )
     assert denied.status_code == 403
     await auth_db.grant_super_admin(admin_id)
     published = await client.post(
         editorial + f"/{article_id}/publish",
         headers=admin,
-        json={"expected_version": reviewed.json()["version"]},
+        json={
+            "expected_version": reviewed.json()["version"],
+            "confirm_publication": True,
+            "selections": [{"language": "fr", "approved_version": reviewed.json()["version"]}],
+        },
     )
     assert published.status_code == 200
     public_article = await client.get(public_url)

@@ -177,6 +177,27 @@ class VersionInput(EditorialInput):
     expected_version: int = Field(ge=1)
 
 
+class ReleaseSelection(EditorialInput):
+    language: Language
+    approved_version: int = Field(ge=1)
+
+
+class PublicationPublish(VersionInput):
+    selections: list[ReleaseSelection] = Field(min_length=1, max_length=3)
+    confirm_publication: Literal[True]
+
+    @model_validator(mode="after")
+    def unique_languages(self) -> "PublicationPublish":
+        if len({item.language for item in self.selections}) != len(self.selections):
+            raise ValueError("Chaque langue doit être sélectionnée une seule fois")
+        return self
+
+
+class TranslationPublish(VersionInput):
+    approved_version: int = Field(ge=1)
+    confirm_publication: Literal[True]
+
+
 class TaxonomyUpdate(TaxonomyInput, VersionInput):
     geographic_scope: GeographicScope
     category: EditorialCategory
@@ -342,6 +363,39 @@ class RevisionResponse(EditorialResponse):
     actor_id: uuid.UUID
     created_at: datetime
     snapshot: dict[str, Any]
+
+
+class ReleaseLanguage(ReleaseSelection):
+    title: str
+    excerpt: str
+    signature: str | None
+    geographic_scope: GeographicScope | None
+    category: EditorialCategory | None
+    topics: list[EditorialTopic]
+    country_code: str | None
+    department_code: str | None
+    locality: str | None
+    public_references: str
+    media_count: int
+    source_version: int | None
+    approved_at: datetime
+    can_publish: bool
+    warnings: list[str]
+
+
+class ReleasedLanguage(BaseModel):
+    language: Language
+    published_version: int
+    title: str
+
+
+class PublicationReleasePlan(BaseModel):
+    publication_id: uuid.UUID
+    expected_version: int
+    original_language: Language
+    original_required: bool
+    languages: list[ReleaseLanguage]
+    published_languages: list[ReleasedLanguage]
 
 
 class EventResponse(EditorialResponse):

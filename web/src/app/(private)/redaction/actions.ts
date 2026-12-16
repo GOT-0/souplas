@@ -65,9 +65,19 @@ export async function workspaceAction(data: FormData): Promise<void> {
       await actionApi(`/editorial/publications/${publicationId}/direct-publish`, json('POST', {
         expected_version: version(data), reason: value(data, 'reason'), confirm_exception: true,
       }))
-    } else if (['publication-submit', 'publication-approve', 'publication-changes', 'publication-reject', 'publication-publish'].includes(kind)) {
+    } else if (kind === 'publication-publish') {
       const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
-      const endpoint = kind === 'publication-submit' ? 'submit' : kind === 'publication-publish' ? 'publish' : 'review'
+      if (value(data, 'confirmation') !== 'yes') throw new Error('Confirmez la mise en ligne de la sélection.')
+      const selections = data.getAll('release_selection').map(item => {
+        const match = /^(fr|ht|en):([1-9][0-9]*)$/.exec(String(item))
+        if (!match) throw new Error('Rechargez les versions approuvées avant de publier.')
+        return { language: match[1], approved_version: Number(match[2]) }
+      })
+      if (!selections.length || selections.length > 3 || new Set(selections.map(item => item.language)).size !== selections.length) throw new Error('Choisissez de une à trois langues distinctes.')
+      await actionApi(`/editorial/publications/${publicationId}/publish`, json('POST', { expected_version: version(data), selections, confirm_publication: true }))
+    } else if (['publication-submit', 'publication-approve', 'publication-changes', 'publication-reject'].includes(kind)) {
+      const publicationId = id(data, 'id'); target = `/redaction/publications/${publicationId}`
+      const endpoint = kind === 'publication-submit' ? 'submit' : 'review'
       const payload = endpoint === 'review' ? { expected_version: version(data), decision: kind === 'publication-approve' ? 'approve' : kind === 'publication-reject' ? 'reject' : 'request_changes', reason: value(data, 'reason') || null } : { expected_version: version(data) }
       await actionApi(`/editorial/publications/${publicationId}/${endpoint}`, json('POST', payload))
     } else if (['withdrawal-request', 'withdrawal-accept', 'withdrawal-refuse', 'publication-withdraw'].includes(kind)) {
@@ -143,7 +153,9 @@ export async function workspaceAction(data: FormData): Promise<void> {
         await actionApi(`${endpoint}/reopen`, json('POST', { expected_version: version(data), reason: value(data, 'reason') }))
       } else if (kind === 'translation-publish') {
         if (value(data, 'confirmation') !== 'yes') throw new Error('Confirmez la mise en ligne de cette langue.')
-        await actionApi(`${endpoint}/publish`, json('POST', { expected_version: version(data) }))
+        const approvedVersion = Number(value(data, 'approved_version'))
+        if (!Number.isInteger(approvedVersion) || approvedVersion < 1) throw new Error('Rechargez la version approuvée avant de publier.')
+        await actionApi(`${endpoint}/publish`, json('POST', { expected_version: version(data), approved_version: approvedVersion, confirm_publication: true }))
       } else {
         if (value(data, 'confirmation') !== 'yes' || !value(data, 'reason')) throw new Error('Confirmez le retrait et indiquez un motif.')
         await actionApi(`${endpoint}/withdraw`, json('POST', { expected_version: version(data), reason: value(data, 'reason') }))

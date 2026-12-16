@@ -248,7 +248,12 @@ Ou demande des corrections avec un motif obligatoire :
 ```
 
 Sans motif, cette decision est refusee avec `409`. Les motifs vides sont refuses
-avec `422`. Le Super Admin met ensuite en ligne avec `{"expected_version": 3}`.
+avec `422`. Le Super Admin consulte le récapitulatif puis confirme les langues
+et versions choisies. Pour l'original français approuvé en version 3 :
+
+```json
+{"expected_version": 3, "confirm_publication": true, "selections": [{"language": "fr", "approved_version": 3}]}
+```
 La version globale devient 4 ; `published_version` reference l'instantane approuve 3.
 `reopen` et `withdraw` exigent `expected_version` et un `reason` non vide.
 
@@ -327,6 +332,70 @@ Toutes les écritures exigent `expected_version`. Le site et l'API publique lise
 les versions `LiveTranslation` et `LiveMedia` par langue. Recherche, lecteur,
 sélecteur de langue, commentaires, mentions J'aime, newsletter et accès aux
 médias ne supposent plus une version identique pour toutes les langues.
+
+## Choix et confirmation de mise en ligne
+
+Dans une fiche approuvée, le Super Admin ouvre **Mise en ligne**. Le récapitulatif
+est construit depuis les instantanés approuvés, avec le titre, le résumé, la
+signature publique, le classement, les médias, les références, la date
+d'approbation et un lien vers chaque révision exacte. Les changements de travail
+ultérieurs ne sont pas utilisés pour remplacer ces contenus. Les langues non
+approuvées ne sont pas proposées.
+
+La première mise en ligne, ainsi que la republication après un archivage global,
+doivent comprendre l'original. Le Super Admin peut choisir en plus une ou deux
+traductions approuvées. Après la publication de l'original, il peut mettre en
+ligne une traduction seule, plusieurs traductions ou une correction de
+l'original avec certaines traductions. Les langues non sélectionnées conservent
+leurs projections et leurs dates publiques. Une case de confirmation est
+obligatoire ; modifier le choix des langues remet cette confirmation à zéro.
+
+Les avertissements signalent une signature ou des références historiques
+manquantes, un classement incomplet et une traduction fondée sur une ancienne
+version originale. Un média approuvé devenu indisponible bloque le choix de sa
+langue. Le serveur recontrôle toute la sélection et verrouille ses médias avant
+de remplacer une projection. Une version de fiche périmée, une révision qui
+n'est plus approuvée ou une langue non admissible entraîne un refus sans
+publication partielle.
+
+Le contrat est `GET /api/v1/editorial/publications/{id}/release-plan` pour le
+récapitulatif, puis `POST /api/v1/editorial/publications/{id}/publish` avec
+`expected_version`, `confirm_publication: true` et de une à trois entrées
+`selections`, chacune comportant `language` et `approved_version`. Les deux
+opérations exigent `publications.publish` et un rôle de Super Admin actif. Les
+versions approuvées sont relues dans la transaction finale ; la liste envoyée
+par le client ne constitue pas une autorisation.
+
+Exemple : l'original français approuvé en v3 et l'anglais approuvé séparément en
+v6 peuvent être mis en ligne depuis la fiche v11 :
+
+```json
+{"expected_version": 11, "confirm_publication": true, "selections": [{"language": "fr", "approved_version": 3}, {"language": "en", "approved_version": 6}]}
+```
+
+L'ensemble est publié dans une transaction. Un événement de publication et une
+révision globale sont conservés pour chaque langue, avec un même
+`release_batch_id`, `confirmed: true` et la carte `selected_versions`. Dans cet
+exemple, la fiche passe en v13 ; les versions publiques restent respectivement
+v3 et v6. Si la dernière langue échoue, les projections, statuts, dates,
+révisions et événements de tout le lot sont annulés.
+
+La route dédiée `POST /publications/{id}/translations/{language}/publish`
+utilise la même transaction, avec `expected_version`, `approved_version` et
+`confirm_publication: true`. Les anciens appels HTTP avec seulement
+`expected_version` sont désormais refusés avec `422`. La publication directe
+exceptionnelle conserve son contrat `confirm_exception`, son motif et les
+événements de validation personnelle du Super Admin ; son récapitulatif porte
+sur la langue originale de travail.
+
+Aucune modification de schéma n'est nécessaire : les gardes et projections par
+langue des migrations `0026` à `0029` sont réutilisés. La tête reste `0030`.
+Les tests de `test_release_selection.py` vérifient les instantanés, les droits,
+les refus, l'ajout ultérieur d'une langue, les dates conservées, les médias et
+l'annulation d'un lot après l'écriture de deux langues. Le parcours navigateur
+réel `test_release_browser.py`, activé par `SOUPLAS_TEST_RELEASE_BROWSER=1`,
+vérifie le choix FR/EN puis HT, la remise à zéro de la confirmation et
+l'exception personnelle, sur ordinateur, tablette et téléphone.
 
 ## Gestion de la une
 
@@ -482,7 +551,8 @@ Les assertions des scénarios web smoke, workspace, reader, editorial-history,
 operations et newsletter ont réussi. Le nettoyage des connexions des serveurs
 simulés a été renforcé pour éviter leur maintien en mémoire après les tests.
 La suite Python générale a été interrompue avant le changement de schéma du
-lot contact suivant ; son résultat complet reste à obtenir sur le schéma final.
+lot contact suivant. Le résultat obtenu ensuite et les reprises ciblées sont
+consignés dans le bilan de validation ci-dessous.
 
 ### Engagement éditorial et contact rédaction (0030)
 
@@ -552,8 +622,8 @@ newsletter passent sur la compilation finale. Le scénario workspace a été
 relancé avec succès après une interruption de capture liée au manque d'espace
 disque ; seul le cache de compilation généré a été supprimé. Le plugin Browser
 n'est pas disponible dans cette session : Playwright et Edge sans interface ont
-été utilisés, avec une véritable API pour le parcours de contact. La suite
-Python générale reste en cours avant la validation globale du dépôt.
+été utilisés, avec une véritable API pour le parcours de contact. Le résultat
+de la suite Python générale et ses reprises figurent dans le bilan ci-dessous.
 
 ### Filtres publics
 
@@ -608,6 +678,25 @@ passent avec PostgreSQL de test. Dans `web/`, `typecheck`, `build` et les scéna
 appels HTTP, les droits par rôle, la publication indépendante et les médias par
 langue. Aucun déploiement ni exercice de restauration des sauvegardes n'a été
 effectué pendant cette validation locale.
+
+Validation de la sélection de publication (16 décembre 2026) : Ruff, mypy,
+`alembic check`, TypeScript et la compilation web passent. Les 14 contrôles
+ciblés passent : dix tests de sélection et quatre reprises des contrats HTTP,
+du parcours MVP et du reçu d'audience. Le test navigateur contre l'API réelle
+passe également : sélection FR/EN, ajout HT ultérieur, dates conservées,
+confirmation remise à zéro, droits d'accès et exception du Super Admin. Les
+captures ont été inspectées ; les largeurs 320, 390, 768 et 1280 sont vérifiées.
+Les scénarios web workspace et editorial-history passent sur la compilation
+de ce lot. Le plugin Browser est absent ; Playwright et Edge sans interface
+ont été utilisés.
+
+La suite générale lancée sur l'état précédant ce dernier lot s'est achevée avec
+491 tests réussis, un test navigateur optionnel ignoré et une erreur de connexion
+PostgreSQL avant l'initialisation d'un test. Ce test a été relancé avec succès.
+Les tests touchés par les nouveaux contrats ont été rejoués sur le code final
+dans les 14 contrôles ciblés ci-dessus ; une seconde exécution intégrale de la
+suite sur ce dernier commit n'a pas été effectuée. Les essais de restauration
+et les contrôles de production restent à réaliser avant déploiement.
 
 Avant une mise en production, suivre la sauvegarde PostgreSQL et médias, l'essai
 de restauration, l'ordre de migration et les contrôles après déploiement de

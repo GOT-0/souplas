@@ -50,11 +50,15 @@ from souplas.schemas.editorial import (
     Language,
     PublicationAction,
     PublicationCreate,
+    PublicationPublish,
+    PublicationReleasePlan,
     PublicationResponse,
     PublicationRestore,
     PublicationReview,
     PublicationStatus,
     PublicationSummary,
+    ReleasedLanguage,
+    ReleaseLanguage,
     RevisionResponse,
     RichContentFields,
     SignatureUpdate,
@@ -1286,6 +1290,8 @@ class EditorialService:
         publication_id: uuid.UUID,
         language: Language,
         expected_version: int,
+        *,
+        release_details: dict[str, Any] | None = None,
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_PUBLISH):
             publication = await self._publication(publication_id, principal=principal)
@@ -1375,6 +1381,7 @@ class EditorialService:
                 "translation.published",
                 language=language,
                 approved_version=revision.version,
+                **(release_details or {}),
             )
 
     async def withdraw_translation(
@@ -1791,6 +1798,207 @@ class EditorialService:
             await self.session.flush()
             return await self._response(publication)
 
+    async def _release_plan(self, publication: Publication) -> PublicationReleasePlan:
+        workflows = list(
+            await self.session.scalars(
+                select(TranslationWorkflow).where(
+                    TranslationWorkflow.publication_id == publication.id
+                )
+            )
+        )
+        original = next(w for w in workflows if w.language == publication.original_language)
+        source_version = original.approved_version or original.published_version
+        languages = []
+        for workflow in sorted(
+            workflows, key=lambda w: (w.language != publication.original_language, w.language)
+        ):
+            if workflow.status != "approved" or workflow.approved_version is None:
+                continue
+            if (
+                workflow.language == publication.original_language
+                and publication.status != "approved"
+            ):
+                continue
+            revision = await self.session.scalar(
+                select(PublicationRevision).where(
+                    PublicationRevision.publication_id == publication.id,
+                    PublicationRevision.version == workflow.approved_version,
+                )
+            )
+            if revision is None:
+                raise EditorialError()
+            snapshot = PublicationResponse.model_validate(revision.snapshot)
+            translation = next(
+                (t for t in snapshot.translations if t.language == workflow.language), None
+            )
+            if translation is None:
+                raise EditorialError()
+            # A language approval points to the submitted immutable snapshot. Legacy
+            # approvals of a whole article are also retained and remain publishable.
+            approval = await self.session.scalar(
+                select(PublicationEvent)
+                .where(
+                    PublicationEvent.publication_id == publication.id,
+                    PublicationEvent.action == "translation.approved",
+                    PublicationEvent.details["language"].astext == workflow.language,
+                    PublicationEvent.details["approved_version"].astext == str(revision.version),
+                )
+                .order_by(PublicationEvent.version.desc())
+                .limit(1)
+            )
+            if approval is None and snapshot.status == "approved":
+                approval = await self.session.scalar(
+                    select(PublicationEvent).where(
+                        PublicationEvent.publication_id == publication.id,
+                        PublicationEvent.version == revision.version,
+                        PublicationEvent.action == "publication.approved",
+                    )
+                )
+            if approval is None:
+                raise EditorialError()
+            media_ids = {m.media_id for m in snapshot.media if m.language == workflow.language}
+            active = (
+                set(
+                    await self.session.scalars(
+                        select(MediaAsset.id).where(
+                            MediaAsset.id.in_(media_ids),
+                            MediaAsset.status == "active",
+                        )
+                    )
+                )
+                if media_ids
+                else set()
+            )
+            warnings = []
+            if not snapshot.signature:
+                warnings.append("Signature éditoriale non renseignée dans cette révision.")
+            if snapshot.geography_needs_review or not snapshot.category:
+                warnings.append("Classement historique incomplet dans cette révision.")
+            if not translation.public_references.strip():
+                warnings.append("Références publiques non renseignées dans cette révision.")
+            if (
+                workflow.source_version
+                and source_version
+                and workflow.source_version != source_version
+            ):
+                warnings.append(
+                    f"Traduction fondée sur l’original v{workflow.source_version} ; "
+                    "une version originale approuvée plus récente existe "
+                    f"(v{source_version})."
+                )
+            if media_ids != active:
+                warnings.append(
+                    "Un média approuvé est indisponible. Remplacez-le puis faites valider "
+                    "la modification."
+                )
+            languages.append(
+                ReleaseLanguage(
+                    language=workflow.language,
+                    approved_version=revision.version,
+                    title=translation.title,
+                    excerpt=translation.excerpt,
+                    signature=snapshot.signature,
+                    geographic_scope=snapshot.geographic_scope,
+                    category=snapshot.category,
+                    topics=snapshot.topics,
+                    country_code=snapshot.country_code,
+                    department_code=snapshot.department_code,
+                    locality=snapshot.locality,
+                    public_references=translation.public_references,
+                    media_count=len(media_ids),
+                    source_version=workflow.source_version,
+                    approved_at=approval.occurred_at,
+                    can_publish=media_ids == active,
+                    warnings=warnings,
+                )
+            )
+        public = await self.session.scalars(
+            select(LiveTranslation)
+            .where(
+                LiveTranslation.publication_id == publication.id,
+            )
+            .order_by(LiveTranslation.language)
+        )
+        return PublicationReleasePlan(
+            publication_id=publication.id,
+            expected_version=publication.version,
+            original_language=publication.original_language,
+            original_required=publication.published_version is None,
+            languages=languages,
+            published_languages=[
+                ReleasedLanguage(language=t.language, published_version=t.version, title=t.title)
+                for t in public
+            ],
+        )
+
+    async def release_plan(
+        self, principal: Principal, publication_id: uuid.UUID
+    ) -> PublicationReleasePlan:
+        async with self._transaction(principal, P.PUBLICATIONS_PUBLISH):
+            publication = await self._publication(publication_id, principal=principal)
+            return await self._release_plan(publication)
+
+    async def release(
+        self,
+        principal: Principal,
+        publication_id: uuid.UUID,
+        data: PublicationPublish,
+    ) -> PublicationResponse:
+        async with self._transaction(principal, P.PUBLICATIONS_PUBLISH):
+            publication = await self._publication(publication_id, principal=principal)
+            if publication.version != data.expected_version:
+                raise EditorialVersionConflict()
+            plan = await self._release_plan(publication)
+            selected = {item.language: item.approved_version for item in data.selections}
+            candidates = {item.language: item for item in plan.languages}
+            if plan.original_required and plan.original_language not in selected:
+                raise EditorialError()
+            for language, approved_version in selected.items():
+                candidate = candidates.get(language)
+                if candidate is None or candidate.approved_version != approved_version:
+                    raise EditorialVersionConflict()
+                if not candidate.can_publish:
+                    raise MediaError()
+            # Lock and validate every selected asset before any projection is replaced.
+            revisions = await self.session.scalars(
+                select(PublicationRevision).where(
+                    PublicationRevision.publication_id == publication_id,
+                    PublicationRevision.version.in_(set(selected.values())),
+                )
+            )
+            media_ids = {
+                m.media_id
+                for row in revisions
+                for m in PublicationResponse.model_validate(row.snapshot).media
+                if selected.get(m.language) == row.version
+            }
+            for media_id in sorted(media_ids):
+                await self._active_media(principal, media_id)
+            details = {
+                "release_batch_id": str(uuid.uuid4()),
+                "confirmed": True,
+                "selected_versions": {key: selected[key] for key in sorted(selected)},
+            }
+            result: PublicationResponse | None = None
+            if plan.original_language in selected:
+                result = await self.publish(
+                    principal,
+                    publication_id,
+                    publication.version,
+                    languages={plan.original_language},
+                    release_details=details,
+                )
+            for language in sorted(set(selected) - {plan.original_language}):
+                result = await self.publish_translation(
+                    principal,
+                    publication_id,
+                    language,
+                    publication.version,
+                    release_details=details,
+                )
+            assert result is not None
+            return result
+
     async def publish(
         self,
         principal: Principal,
@@ -1798,6 +2006,8 @@ class EditorialService:
         expected_version: int,
         *,
         direct_exception: bool = False,
+        languages: set[str] | None = None,
+        release_details: dict[str, Any] | None = None,
     ) -> PublicationResponse:
         async with self._transaction(principal, P.PUBLICATIONS_PUBLISH):
             publication = await self._publication(publication_id, principal=principal)
@@ -1827,6 +2037,10 @@ class EditorialService:
                     )
                 )
             }
+            if languages is not None:
+                if not languages <= approved_languages:
+                    raise EditorialError()
+                approved_languages = languages
             if publication.original_language not in approved_languages:
                 raise EditorialError()
             for media_id in sorted(
@@ -1912,6 +2126,7 @@ class EditorialService:
                 "publication.published",
                 approved_version=revision.version,
                 **({"direct_exception": True} if direct_exception else {}),
+                **(release_details or {}),
             )
 
     async def direct_publish(

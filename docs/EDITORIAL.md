@@ -591,6 +591,23 @@ consignés dans le bilan de validation ci-dessous.
 
 ### Engagement éditorial et contact rédaction (0030)
 
+L'adresse officielle des demandes de correction, confirmée le 18 décembre 2026,
+est **correction@souplas.ht**. Elle apparaît dans l'engagement sous les articles
+et sur la page Contact en français, créole et anglais. Son lien `mailto:` ouvre
+la messagerie du lecteur avec cette adresse comme destinataire ; l'envoi reste
+à confirmer dans sa messagerie. Le formulaire du site conserve son circuit
+vers la file privée **Messages à la rédaction** : il ne transfère pas
+automatiquement ses messages à cette adresse. La réception dans la boîte email
+reste à vérifier avec un envoi autorisé ; aucun email n'est envoyé par les
+tests automatisés.
+
+Validation locale du 18 décembre : TypeScript, compilation web, Ruff et mypy
+passent, ainsi que les 12 tests de contact et le parcours navigateur contre
+l'API réelle isolée. Le destinataire `mailto:` est vérifié sous l'article et
+sur les pages Contact FR/HT/EN ; les captures ordinateur (1280 px) et mobile
+(390 px) ont été inspectées, sans débordement ni erreur de page. Le plugin
+Browser est absent de la session ; le scénario Playwright existant est utilisé.
+
 Le lecteur retrouve « Notre engagement éditorial » après les sources de chaque
 article, en français, créole ou anglais. « Contacter la rédaction » ouvre le
 formulaire de la même langue avec la référence de l'article. La page contact

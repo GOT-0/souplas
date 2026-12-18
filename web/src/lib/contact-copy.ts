@@ -1,10 +1,13 @@
 import type { Language } from './locale'
 
+export const correctionEmail = 'correction@souplas.ht'
+
 export const contactCopy = {
   fr: {
     commitment: 'Notre engagement éditorial',
     commitmentText: 'Souplas s’engage à diffuser une information fiable, rigoureuse et de qualité. Si vous constatez une erreur ou une information nécessitant une correction dans cet article, nous vous invitons à contacter notre équipe de rédaction.',
     contact: 'Contacter la rédaction', intro: 'Une question, une information ou une correction à nous transmettre ? Écrivez à notre équipe.',
+    correctionEmail: 'Pour signaler une erreur ou demander une correction, écrivez à',
     heading: 'Écrire à la rédaction', name: 'Votre nom', email: 'Votre adresse email', subject: 'Objet', message: 'Votre message',
     send: 'Envoyer le message', sending: 'Envoi en cours…', article: 'Article concerné',
     privacy: 'Vos coordonnées et votre message sont transmis à la file privée de la rédaction. Ils ne sont pas publiés sur le site. Votre adresse email permettra à l’équipe de vous répondre.',
@@ -20,6 +23,7 @@ export const contactCopy = {
     commitment: 'Angajman editoryal nou',
     commitmentText: 'Souplas angaje l pou l bay enfòmasyon ki fyab, ki byen verifye epi ki gen bon kalite. Si ou remake yon erè oswa yon enfòmasyon ki bezwen koreksyon nan atik sa a, nou envite ou kontakte ekip redaksyon nou an.',
     contact: 'Kontakte redaksyon an', intro: 'Ou gen yon kesyon, yon enfòmasyon oswa yon koreksyon pou nou? Ekri ekip nou an.',
+    correctionEmail: 'Pou fè nou konnen yon erè oswa mande yon koreksyon, ekri nan',
     heading: 'Ekri redaksyon an', name: 'Non ou', email: 'Adrès imel ou', subject: 'Sijè', message: 'Mesaj ou',
     send: 'Voye mesaj la', sending: 'N ap voye mesaj la…', article: 'Atik ki konsène a',
     privacy: 'N ap voye enfòmasyon kontak ou ak mesaj ou nan bwat prive redaksyon an. Yo p ap parèt sou sit la. Ekip la ap kapab sèvi ak adrès imel ou pou reponn ou.',
@@ -35,6 +39,7 @@ export const contactCopy = {
     commitment: 'Our editorial commitment',
     commitmentText: 'Souplas is committed to providing reliable, rigorous, high-quality information. If you notice an error or information that needs correcting in this article, please contact our editorial team.',
     contact: 'Contact the editorial team', intro: 'Have a question, information or a correction to share? Write to our team.',
+    correctionEmail: 'To report an error or request a correction, email',
     heading: 'Write to the editorial team', name: 'Your name', email: 'Your email address', subject: 'Subject', message: 'Your message',
     send: 'Send message', sending: 'Sending…', article: 'Related article',
     privacy: 'Your contact details and message are sent to the editorial team’s private inbox. They will not be published on the site. The team can use your email address to reply.',

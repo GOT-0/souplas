@@ -5,6 +5,7 @@ import { PageViewTracker } from '@/components/analytics-tracker'
 import { publicApiOrigin } from '@/lib/advertising'
 import { randomUUID } from 'node:crypto'
 import { ContactForm } from '@/components/contact-form'
+import { CorrectionContact } from '@/components/correction-contact'
 import { contactCopy } from '@/lib/contact-copy'
 import { getPublication } from '@/lib/publications'
 
@@ -64,7 +65,7 @@ export default async function InstitutionalPage({ params, searchParams }: Params
       </div>
       <div className="institutional-page__layout">
         <div className="institutional-page__content" lang={isContact ? lang : 'fr'}>
-          {isContact && <>{articleSlug && !article && <p role="note">{contactCopy[lang].missing}</p>}<ContactForm language={lang} requestId={randomUUID()} article={article} /></>}
+          {isContact && <><CorrectionContact language={lang} />{articleSlug && !article && <p role="note">{contactCopy[lang].missing}</p>}<ContactForm language={lang} requestId={randomUUID()} article={article} /></>}
           {!isContact && languageNote[lang] ? <p className="institutional-page__language-note" lang={lang}>{languageNote[lang]} <Link href={`/fr/informations/${page}`}>Français ↗</Link></p> : null}
           {(!isContact ? institutionalSections[page] : []).map(section => (
             <section key={section.heading} className="institutional-section">

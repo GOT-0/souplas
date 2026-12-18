@@ -43,9 +43,11 @@ try {
   page.on('pageerror', error => errors.push(error.message))
   await page.goto(base + '/fr/articles/acces-eau')
   await page.getByRole('heading', { name: 'Notre engagement éditorial', exact: true }).waitFor()
+  assert.equal(await page.getByRole('link', { name: 'correction@souplas.ht', exact: true }).getAttribute('href'), 'mailto:correction@souplas.ht')
   await page.getByRole('link', { name: 'Contacter la rédaction →', exact: true }).click()
   await page.waitForURL('**/fr/informations/contact?article=acces-eau')
   await page.locator('.contact-article').getByRole('link', { name: "Acces a l'eau" }).waitFor()
+  assert.equal(await page.getByRole('link', { name: 'correction@souplas.ht', exact: true }).getAttribute('href'), 'mailto:correction@souplas.ht')
   assert.equal(await page.getByText('Informations à compléter', { exact: true }).count(), 0)
   await page.getByLabel('Votre nom', { exact: true }).fill('Lecteur fictif navigateur')
   await page.getByLabel('Votre adresse email', { exact: true }).fill('navigateur@example.org')
@@ -90,6 +92,7 @@ try {
   assert.equal(await forbidden.getByText(literal, { exact: true }).count(), 0)
   for (const [language, name, send] of [['ht', 'Non ou', 'Voye mesaj la →'], ['en', 'Your name', 'Send message →']]) {
     await page.goto(`${base}/${language}/informations/contact`)
+    assert.equal(await page.getByRole('link', { name: 'correction@souplas.ht', exact: true }).getAttribute('href'), 'mailto:correction@souplas.ht')
     await page.getByLabel(name, { exact: true }).waitFor()
     await page.getByRole('button', { name: send, exact: true }).waitFor()
   }

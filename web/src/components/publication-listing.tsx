@@ -1,5 +1,10 @@
+import { redirect } from 'next/navigation'
+import { normalizeListingFilters, type ListingQuery } from '@/lib/publication-filters'
+import { PublicationGeography } from './publication-geography'
 import Image from 'next/image'
 import Link from 'next/link'
+import { PageViewTracker } from './analytics-tracker'
+import { publicApiOrigin } from '@/lib/advertising'
 
 import { copy, formatDate, type Language } from '@/lib/locale'
 import { getCountries, getDepartments, searchPublications, type PublicMedia } from '@/lib/publications'
@@ -76,8 +81,8 @@ export async function PublicationListing({
   language,
   title,
   intro,
-  query,
-  page,
+  query = '',
+  page = 1,
   rubric,
   geographicScope,
   departmentCode,
@@ -86,12 +91,13 @@ export async function PublicationListing({
   publishedFrom,
   publishedTo,
   path,
+  rawFilters,
 }: {
   language: Language
   title: string
   intro: string
-  query: string
-  page: number
+  query?: string
+  page?: number
   rubric?: EditorialRubric
   geographicScope?: GeographicScope
   departmentCode?: string
@@ -100,8 +106,17 @@ export async function PublicationListing({
   publishedFrom?: string
   publishedTo?: string
   path?: string
+  rawFilters?: ListingQuery
 }) {
-  const [result, countries, departments] = await Promise.all([searchPublications(language, (page - 1) * pageSize, {
+  const [countries, departments] = await Promise.all([getCountries(), getDepartments()])
+  const baseHref = path ?? `/${language}/articles`
+  const fixedScope = path?.includes('/actualites/') ? geographicScope : undefined
+  if (rawFilters) {
+    const clean = normalizeListingFilters(rawFilters, countries, fixedScope, path?.includes('/rubriques/') ? rubric : undefined)
+    if (clean.changed) redirect(`${baseHref}${clean.params.size ? `?${clean.params}` : ''}`)
+    ;({ query, page, rubric, geographicScope, departmentCode, countryCode, continent, publishedFrom, publishedTo } = clean)
+  }
+  const result = await searchPublications(language, (page - 1) * pageSize, {
     query: query || undefined,
     rubric,
     geographic_scope: geographicScope,
@@ -111,15 +126,13 @@ export async function PublicationListing({
     published_from: publishedFrom,
     published_to: publishedTo,
     limit: pageSize,
-  }), getCountries(), getDepartments()])
+  })
   const text = labels[language]
-  const countryNames = new Intl.DisplayNames([language === 'ht' ? 'fr' : language], { type: 'region' })
-  const baseHref = path ?? `/${language}/articles`
   const pageHref = (nextPage: number) => {
     const params = new URLSearchParams()
     if (query) params.set('q', query)
     if (rubric && !baseHref.includes('/rubriques/')) params.set('rubric', rubric)
-    for (const [key, value] of Object.entries({ geographic_scope: geographicScope, department_code: departmentCode, country_code: countryCode, continent, published_from: publishedFrom, published_to: publishedTo })) if (value) params.set(key, value)
+    for (const [key, value] of Object.entries({ geographic_scope: fixedScope ? undefined : geographicScope, department_code: departmentCode, country_code: countryCode, continent, published_from: publishedFrom, published_to: publishedTo })) if (value) params.set(key, value)
     if (nextPage > 1) params.set('page', String(nextPage))
     const suffix = params.toString()
     return suffix ? `${baseHref}?${suffix}` : baseHref
@@ -128,11 +141,13 @@ export async function PublicationListing({
 
   return (
     <main className="publication-listing">
+      <PageViewTracker pageType={path?.includes('/rubriques/') ? 'rubric' : path?.includes('/actualites/') ? 'scope' : 'articles'} pageKey={path?.includes('/rubriques/') ? rubric ?? 'articles' : path?.includes('/actualites/') ? geographicScope ?? 'articles' : 'articles'} language={language} apiOrigin={publicApiOrigin()} />
       <header className="publication-listing__header">
         <p className="publication-listing__eyebrow">SouPlas</p>
         <h1>{title}</h1>
         <p>{intro}</p>
       </header>
+      <details className="publication-filter-panel" open><summary>{language === 'en' ? 'Search filters' : language === 'ht' ? 'Filtè rechèch' : 'Filtres de recherche'}</summary>
       <form className="publication-filters" action={baseHref} method="get" role="search">
         <label>
           <span>{text.search}</span>
@@ -145,7 +160,7 @@ export async function PublicationListing({
           />
         </label>
         {rubric && baseHref.includes('/rubriques/') ? (
-          <input type="hidden" name="rubric" value={rubric} />
+          <p className="publication-filters__rubric">{taxonomyLabel(language, rubric)}</p>
         ) : (
           <label>
             <span>{text.rubric}</span>
@@ -159,14 +174,13 @@ export async function PublicationListing({
             </select>
           </label>
         )}
-        {path && geographicScope ? <input type="hidden" name="geographic_scope" value={geographicScope} /> : <label><span>{language === 'en' ? 'Area' : language === 'ht' ? 'Zòn' : 'Périmètre'}</span><select name="geographic_scope" defaultValue={geographicScope ?? ''}><option value="">{language === 'en' ? 'All areas' : language === 'ht' ? 'Tout zòn' : 'Tous les périmètres'}</option><option value="regional">{language === 'en' ? 'Regional' : language === 'ht' ? 'Rejyonal' : 'Régional'}</option><option value="national">{language === 'en' ? 'National' : language === 'ht' ? 'Nasyonal' : 'National'}</option><option value="international">International</option></select></label>}
-        <label><span>{language === 'en' ? 'Department' : language === 'ht' ? 'Depatman' : 'Département'}</span><select name="department_code" defaultValue={departmentCode ?? ''}><option value="">{language === 'en' ? 'All departments' : language === 'ht' ? 'Tout depatman' : 'Tous les départements'}</option>{departments.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}</select></label>
-        <label><span>{language === 'en' ? 'Country' : language === 'ht' ? 'Peyi' : 'Pays'}</span><select name="country_code" defaultValue={countryCode ?? ''}><option value="">{language === 'en' ? 'All countries' : language === 'ht' ? 'Tout peyi' : 'Tous les pays'}</option>{countries.map(item => <option key={item.code} value={item.code}>{countryNames.of(item.code) ?? item.name}</option>)}</select></label>
-        <label><span>Continent</span><select name="continent" defaultValue={continent ?? ''}><option value="">{language === 'en' ? 'All continents' : language === 'ht' ? 'Tout kontinan' : 'Tous les continents'}</option>{['Africa', 'America', 'Antarctica', 'Asia', 'Europe', 'Oceania'].map(item => <option key={item} value={item}>{item}</option>)}</select></label>
+        <PublicationGeography key={`${geographicScope}-${continent}-${countryCode}-${departmentCode}`} language={language} fixedScope={fixedScope} initialScope={geographicScope} initialDepartment={departmentCode} initialCountry={countryCode} initialContinent={continent} countries={countries} departments={departments} />
         <label><span>{language === 'en' ? 'From' : language === 'ht' ? 'Depi' : 'Depuis le'}</span><input name="published_from" type="date" defaultValue={publishedFrom ?? ''} /></label>
         <label><span>{language === 'en' ? 'To' : language === 'ht' ? 'Jiska' : 'Jusqu’au'}</span><input name="published_to" type="date" defaultValue={publishedTo ?? ''} /></label>
         <button type="submit">{text.submit}</button>
+        <Link className="publication-filters__reset" href={baseHref}>{language === 'en' ? 'Reset filters' : language === 'ht' ? 'Reyinisyalize filtè yo' : 'Réinitialiser les filtres'}</Link>
       </form>
+      </details>
 
       <section className="publication-results" aria-live="polite">
         <p className="publication-results__count" role="status">

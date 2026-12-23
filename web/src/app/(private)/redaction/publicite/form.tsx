@@ -27,18 +27,19 @@ function ScheduleField({ name, title, value }: { name: string; title: string; va
 }
 
 export function AdvertisementForm({ campaign, media }: Props) {
+  const [selectedMedia, setSelectedMedia] = useState(campaign?.media_id ?? '')
   return <>
     <label>Annonceur<input name="advertiser_name" defaultValue={campaign?.advertiser_name} maxLength={200} required /></label>
     <label>Titre de l’annonce<input name="headline" defaultValue={campaign?.headline} maxLength={200} required /></label>
     <label>Description<textarea name="description" defaultValue={campaign?.description} rows={3} maxLength={2000} /></label>
-    <label>Destination HTTPS<input name="destination_url" type="url" defaultValue={campaign?.destination_url} placeholder="https://exemple.org" required /></label>
+    <label>Destination HTTPS<input name="destination_url" type="url" defaultValue={campaign?.destination_url} placeholder="https://exemple.org" aria-describedby="ad-destination-help" required /><small id="ad-destination-help">Adresse HTTPS sans paramètres « ? », fragment « # » ni identifiants.</small></label>
     <div className="ad-form-grid"><label>Langue<select name="language" defaultValue={campaign?.language ?? 'fr'}><option value="fr">Français</option><option value="ht">Kreyòl</option><option value="en">English</option></select></label>
       <label>Emplacement<select name="placement" defaultValue={campaign?.placement ?? 'homepage'}><option value="homepage">Accueil</option><option value="article">Article</option><option value="sidebar">Colonne latérale</option></select></label>
       <label>Priorité<input name="priority" type="number" min={0} max={100} defaultValue={campaign?.priority ?? 0} required /></label></div>
     <ScheduleField name="starts_at" title="Début" value={campaign?.starts_at} />
     <ScheduleField name="ends_at" title="Fin" value={campaign?.ends_at} />
     <p className="admin-meta">Choisissez le décalage horaire correspondant à chaque date. Le calendrier de l’annonce est vérifié par l’API.</p>
-    <label>Image de la bibliothèque<select name="media_id" defaultValue={campaign?.media_id ?? ''}><option value="">Aucune image</option>{campaign?.media_id && !media.some(item => item.id === campaign.media_id) ? <option value={campaign.media_id}>Image actuelle</option> : null}{media.filter(item => item.status === 'active').map(item => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
-    <label>Texte alternatif de l’image<input name="alt_text" defaultValue={campaign?.alt_text ?? ''} maxLength={1000} /></label>
+    <label>Image de la bibliothèque<select name="media_id" value={selectedMedia} onChange={event => setSelectedMedia(event.target.value)}><option value="">Aucune image</option>{campaign?.media_id && !media.some(item => item.id === campaign.media_id) ? <option value={campaign.media_id}>Image actuelle</option> : null}{media.filter(item => item.status === 'active').map(item => <option value={item.id} key={item.id}>{item.title}</option>)}</select></label>
+    <label>Texte alternatif de l’image<input name="alt_text" defaultValue={campaign?.alt_text ?? ''} maxLength={1000} disabled={!selectedMedia} required={Boolean(selectedMedia)} /><small>Obligatoire si une image est choisie.</small></label>
   </>
 }

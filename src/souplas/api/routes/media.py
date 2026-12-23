@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, File, Form, Response, UploadFile
 
 from souplas.api.dependencies import CurrentPrincipal, MediaDomain, PublicMediaDomain
+from souplas.api.media_response import image_response
 from souplas.api.routes.editorial import Limit, Offset
 from souplas.schemas.editorial import PublicationAction
 from souplas.schemas.media import Credit, License, MediaMetadata, MediaResponse, Title
@@ -44,19 +45,6 @@ async def metadata(
     media_id: uuid.UUID, service: MediaDomain, principal: CurrentPrincipal
 ) -> MediaResponse:
     return await service.get(principal, media_id)
-
-
-def image_response(data: bytes, content_type: str) -> Response:
-    return Response(
-        content=data,
-        media_type=content_type,
-        headers={
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": "inline",
-            "Content-Security-Policy": "default-src 'none'; sandbox",
-        },
-    )
 
 
 @router.get("/{media_id}/preview", response_class=Response)

@@ -1,3 +1,4 @@
+import type { RichDocument } from './rich-text'
 import 'server-only'
 
 import type { Language } from './locale'
@@ -10,6 +11,9 @@ export type PublicationSummary = {
   title: string
   excerpt: string
   published_at: string
+  author_display_name?: string | null
+  public_updated_at?: string | null
+  publication_date_is_estimated?: boolean
   geographic_scope?: GeographicScope | null
   category?: EditorialCategory | null
   topics?: EditorialTopic[]
@@ -32,7 +36,7 @@ export type PublicMedia = {
   url: string
 }
 
-export type Publication = PublicationSummary & { body: string; media: PublicMedia[]; available_languages?: Partial<Record<Language, string>> }
+export type Publication = PublicationSummary & { body_document?: RichDocument | null; public_references?: string; references_document?: RichDocument | null; body: string; media: PublicMedia[]; available_languages?: Partial<Record<Language, string>> }
 
 export type PublicPublicationCard = PublicationSummary & {
   author_display_name: string | null
@@ -76,6 +80,10 @@ export async function listPublications(language: Language, offset: number, filte
   const query = new URLSearchParams({ language, limit: '11', offset: String(offset) })
   for (const [key, value] of Object.entries(filter)) if (value !== undefined) query.set(key, String(value))
   return (await apiGet<PublicationSummary[]>(`/publications?${query}`)) ?? []
+}
+
+export async function homepagePublications(language: Language): Promise<PublicPublicationCard[]> {
+  return (await apiGet<PublicPublicationCard[]>(`/publications/homepage?language=${language}`)) ?? []
 }
 
 export async function searchPublications(

@@ -5,7 +5,7 @@ import { requireMe } from '@/lib/workspace'
 import { Back, Empty, PageHead } from '../../workspace-ui'
 
 type Query = Record<string, string | string[] | undefined>
-const domains = ['identity', 'auth', 'reporting', 'editorial', 'media', 'community', 'newsletter', 'advertising']
+const domains = ['identity', 'auth', 'reporting', 'editorial', 'media', 'community', 'newsletter', 'advertising', 'contact']
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function one(value: string | string[] | undefined): string { return typeof value === 'string' ? value : '' }
 function validDate(value: string): boolean {

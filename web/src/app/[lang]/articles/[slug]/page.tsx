@@ -1,3 +1,5 @@
+import { RichText } from '@/components/rich-text'
+import { EditorialCommitment } from '@/components/editorial-commitment'
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -9,7 +11,7 @@ import { ArticleLike } from '@/components/article-like'
 import { AdvertisementPlacement } from '@/components/advertisement'
 import { ArticleViewTracker } from '@/components/analytics-tracker'
 import { getPlacements, publicApiOrigin, type PublicAdvertisement } from '@/lib/advertising'
-import { copy, formatDate, isLanguage } from '@/lib/locale'
+import { copy, formatPublicationDate, isLanguage } from '@/lib/locale'
 import { getComments, getLikeCount, getPublication, type Publication, type PublicMedia } from '@/lib/publications'
 import { ApiError, api, protectedApi, readGuestToken, readSession, type Me } from '@/lib/private-api'
 import { taxonomyLabel } from '@/lib/taxonomy'
@@ -67,9 +69,8 @@ export default async function ArticlePage({ params, searchParams }: Props) {
     catch (error) { if (!(error instanceof ApiError && error.status === 401)) throw error }
   }
   const media = [...article.media].sort((a, b) => a.position - b.position)
-  const cover = media.find((item) => item.is_cover) ?? media[0]
+  const cover = media.find((item) => item.is_cover) ?? (article.body_document ? undefined : media[0])
   const remaining = media.filter((item) => item.media_id !== cover?.media_id)
-  const paragraphs = article.body.split(/\n\s*\n/).filter(Boolean)
   const scopeName = article.geographic_scope === 'regional' ? (lang === 'en' ? 'Regional' : lang === 'ht' ? 'Rejyonal' : 'Régional') : article.geographic_scope === 'national' ? (lang === 'en' ? 'National' : lang === 'ht' ? 'Nasyonal' : 'National') : 'International'
   const departmentNames: Record<string, string> = { 'HT-AR': 'Artibonite', 'HT-CE': 'Centre', 'HT-GA': 'Grande-Anse', 'HT-NI': 'Nippes', 'HT-ND': 'Nord', 'HT-NE': 'Nord-Est', 'HT-NO': 'Nord-Ouest', 'HT-OU': 'Ouest', 'HT-SD': 'Sud', 'HT-SE': 'Sud-Est' }
   const countryName = article.country_code ? new Intl.DisplayNames([lang === 'ht' ? 'fr' : lang], { type: 'region' }).of(article.country_code) : null
@@ -106,16 +107,22 @@ export default async function ArticlePage({ params, searchParams }: Props) {
       <article>
         <header className="article-header">
           <nav className="article-classification" aria-label={lang === 'en' ? 'Article classification' : lang === 'ht' ? 'Klasifikasyon atik' : 'Classement de l’article'}>{article.geographic_scope ? <Link href={`/${lang}/actualites/${article.geographic_scope}`}>{scopeName}</Link> : null}{article.department_code ? <><span aria-hidden="true">/</span><Link href={`/${lang}/articles?geographic_scope=regional&department_code=${article.department_code}`}>{departmentNames[article.department_code] ?? article.department_code}</Link></> : null}{article.geographic_scope === 'international' && article.country_code ? <><span aria-hidden="true">/</span><Link href={`/${lang}/articles?geographic_scope=international&country_code=${article.country_code}`}>{countryName}</Link></> : null}{article.category ? <><span aria-hidden="true">/</span><Link href={article.category === 'vie-locale' || article.category === 'institutions' ? `/${lang}/themes/regions/${article.category}` : `/${lang}/rubriques/${article.category}`}>{taxonomyLabel(lang, article.category)}</Link></> : null}</nav>
-          <p className="article-date">{labels.published} <time dateTime={article.published_at}>{formatDate(article.published_at, lang)}</time></p>
+          <p className="article-date">{lang === 'en' ? 'Published on' : lang === 'ht' ? 'Pibliye nan dat' : 'Publié le'} <time dateTime={article.published_at}>{formatPublicationDate(article.published_at, lang)}</time></p>
+          {article.publication_date_is_estimated && <p className="article-date">{lang === 'en' ? 'The original publication date could not be confirmed.' : lang === 'ht' ? 'Nou pa ka konfime dat premye piblikasyon an.' : 'La date de première publication n’a pas pu être confirmée.'}</p>}
+          {article.public_updated_at && <p className="article-date">{lang === 'en' ? 'Updated on' : lang === 'ht' ? 'Mete ajou nan dat' : 'Mis à jour le'} <time dateTime={article.public_updated_at}>{formatPublicationDate(article.public_updated_at, lang)}</time></p>}
+          <p className="article-byline">{article.author_display_name ? `${lang === 'en' ? 'By' : lang === 'ht' ? 'Pa' : 'Par'} ${article.author_display_name}` : (lang === 'en' ? 'Editorial byline not recorded' : lang === 'ht' ? 'Siyati editoryal la pa anrejistre' : 'Signature éditoriale non renseignée')}</p>
           <h1>{article.title}</h1>
           <p className="article-deck">{article.excerpt}</p>
+          {article.locality && <p className="article-locality">{article.locality}</p>}
         </header>
         <ArticleViewTracker id={article.id} language={lang} apiOrigin={publicApiOrigin()} />
         {cover ? <MediaFigure media={cover} cover /> : null}
         <div className="article-body">
-          {paragraphs.map((paragraph, index) => <p key={index}>{paragraph.trim()}</p>)}
-          {remaining.map((item) => <MediaFigure key={item.media_id} media={item} />)}
+          <RichText document={article.body_document} text={article.body} media={article.media} />
+          {!article.body_document && remaining.map((item) => <MediaFigure key={item.media_id} media={item} />)}
         </div>
+        {article.public_references?.trim() && <section className="article-references"><h2>{lang === 'en' ? 'Sources and credits' : lang === 'ht' ? 'Sous ak kredi' : 'Sources et crédits'}</h2><RichText document={article.references_document} text={article.public_references} /></section>}
+        <EditorialCommitment language={lang} slug={slug} />
       </article>
       <section className="article-actions" id="article-actions" aria-label={lang === 'ht' ? 'Patisipasyon ak pataj' : lang === 'en' ? 'Reactions and sharing' : 'Réactions et partage'}>
         {likesAvailable ? <ArticleLike language={lang} publicationId={article.id} initialCount={likeCount} initialLiked={liked} /> : <span>{lang === 'en' ? 'Likes are temporarily unavailable.' : lang === 'ht' ? 'Mansyon renmen yo pa disponib kounye a.' : 'Les mentions J’aime sont momentanément indisponibles.'}</span>}

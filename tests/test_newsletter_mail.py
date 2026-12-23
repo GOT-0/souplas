@@ -194,7 +194,7 @@ async def test_sender_skips_unsubscribed_cancelled_or_withdrawn_content(
             )
         elif action == "withdraw":
             await EditorialService(auth).withdraw(
-                reporting_actors.admin.principal,
+                reporting_actors.super_admin.principal,
                 article.id,
                 PublicationAction(expected_version=article.version, reason="Retrait"),
             )

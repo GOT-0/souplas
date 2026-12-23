@@ -381,7 +381,7 @@ async def test_withdrawn_article_receipt_cannot_record(auth_db, reporting_actors
         with pytest.raises(AnalyticsError):
             await service.record(receipt.token, "ad.impression")
         await EditorialService(auth).withdraw(
-            reporting_actors.admin.principal,
+            reporting_actors.super_admin.principal,
             article.id,
             PublicationAction(expected_version=article.version, reason="Retrait"),
         )
@@ -405,7 +405,7 @@ async def test_overview_audit_filters_and_privacy(auth_db, reporting_actors):
     row = await active_ad(auth_db, reporting_actors)
     async with auth_db.service() as auth:
         overview = await AnalyticsService(auth).overview(reporting_actors.editor.principal)
-        assert overview.users == {"active": 5} and overview.advertisements == {"active": 1}
+        assert overview.users == {"active": 6} and overview.advertisements == {"active": 1}
         audit = AuditService(auth)
         with pytest.raises(PermissionDenied):
             await audit.events(
@@ -446,7 +446,7 @@ async def test_overview_audit_filters_and_privacy(auth_db, reporting_actors):
                     reporting_actors.admin.principal, "identity", None, None, None, None, 20, 0
                 )
             )
-            == 5
+            == 6
         )
         assert (
             len(
@@ -695,7 +695,7 @@ async def test_operations_downgrade_preserves_data(auth_db, reporting_actors):
         config.attributes["version_table_schema"] = connection.scalar(select(func.current_schema()))
         command.downgrade(config, "0009_newsletter")
 
-    with pytest.raises(RuntimeError, match="must be retained"):
+    with pytest.raises(RuntimeError, match="must not be discarded"):
         async with auth_db.connection.begin_nested():
             await auth_db.connection.run_sync(downgrade)
     assert await auth_db.connection.scalar(select(Advertisement.id)) == row.id

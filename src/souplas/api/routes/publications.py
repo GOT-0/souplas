@@ -11,6 +11,7 @@ from souplas.schemas.editorial import (
     EditorialTopic,
     GeographicScope,
     Language,
+    PublicPublicationCard,
     PublicPublicationPage,
     PublicPublicationResponse,
     PublicPublicationSummary,
@@ -18,6 +19,13 @@ from souplas.schemas.editorial import (
 
 router = APIRouter()
 Continent = Literal["Africa", "America", "Antarctica", "Asia", "Europe", "Oceania"]
+
+
+@router.get("/homepage", response_model=list[PublicPublicationCard])
+async def homepage(
+    language: Language, service: PublicPublicationsDomain
+) -> list[PublicPublicationCard]:
+    return await service.homepage(language)
 
 
 @router.get("/geography/countries", response_model=list[dict[str, str]])

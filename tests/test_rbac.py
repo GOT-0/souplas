@@ -82,9 +82,11 @@ async def test_catalog_and_explicit_admin_grants(connection: AsyncConnection) ->
     assert set(PermissionCode) <= set(await connection.scalars(select(Permission.code)))
     admin_id = await make_user(connection, ("admin",))
     async with new_session(connection) as session:
-        assert await get_permissions(session, admin_id) == frozenset(
-            code for code in PermissionCode if code != PermissionCode.SUPER_ADMIN_MANAGE
-        )
+        assert await get_permissions(session, admin_id) == set(PermissionCode) - {
+            PermissionCode.SUPER_ADMIN_MANAGE,
+            PermissionCode.PUBLICATIONS_PUBLISH,
+            PermissionCode.PUBLICATIONS_WITHDRAW,
+        }
     super_id = await make_user(connection, ("super_admin",))
     async with new_session(connection) as session:
         assert await get_permissions(session, super_id) == frozenset(PermissionCode)
@@ -135,7 +137,7 @@ async def test_super_admin_grants_require_special_permission_and_preserve_last_h
                 )
 
 
-@pytest.mark.parametrize("role", ["reader", "reporter", "editor"])
+@pytest.mark.parametrize("role", ["reader", "reporter", "editor", "translator"])
 async def test_baseline_roles_cannot_manage_roles(connection: AsyncConnection, role: str) -> None:
     user_id = await make_user(connection, (role,))
     async with new_session(connection) as session:
@@ -147,6 +149,11 @@ async def test_baseline_roles_cannot_manage_roles(connection: AsyncConnection, r
                 PermissionCode.REPORTING_WRITE_OWN,
                 PermissionCode.MEDIA_UPLOAD,
                 PermissionCode.MEDIA_READ_OWN,
+            },
+            "translator": {
+                PermissionCode.TRANSLATIONS_READ_ASSIGNED,
+                PermissionCode.TRANSLATIONS_WRITE_ASSIGNED,
+                PermissionCode.TRANSLATIONS_SUBMIT_ASSIGNED,
             },
             "editor": {
                 PermissionCode.ADVERTISING_READ,
@@ -163,24 +170,30 @@ async def test_baseline_roles_cannot_manage_roles(connection: AsyncConnection, r
                 PermissionCode.PUBLICATIONS_WRITE,
                 PermissionCode.PUBLICATIONS_RESTORE,
                 PermissionCode.PUBLICATIONS_SUBMIT,
-                PermissionCode.PUBLICATIONS_REVIEW,
                 PermissionCode.PUBLICATIONS_REOPEN,
+                PermissionCode.TRANSLATIONS_READ_ASSIGNED,
+                PermissionCode.TRANSLATIONS_WRITE_ASSIGNED,
+                PermissionCode.TRANSLATIONS_SUBMIT_ASSIGNED,
                 PermissionCode.MEDIA_UPLOAD,
                 PermissionCode.MEDIA_READ_OWN,
                 PermissionCode.MEDIA_READ_ALL,
             },
         }
-        assert await get_permissions(session, user_id) == {
-            PermissionCode.PROFILE_READ_OWN,
-            PermissionCode.PROFILE_UPDATE_OWN,
-            PermissionCode.COMMENTS_CREATE,
-            PermissionCode.COMMENTS_READ_OWN,
-            PermissionCode.COMMENTS_UPDATE_OWN,
-            PermissionCode.COMMENTS_DELETE_OWN,
-            PermissionCode.COMMENTS_REPORT,
-            PermissionCode.PUBLICATIONS_LIKE,
-            *reporting[role],
-        }
+        reader_permissions = (
+            {
+                PermissionCode.PROFILE_READ_OWN,
+                PermissionCode.PROFILE_UPDATE_OWN,
+                PermissionCode.COMMENTS_CREATE,
+                PermissionCode.COMMENTS_READ_OWN,
+                PermissionCode.COMMENTS_UPDATE_OWN,
+                PermissionCode.COMMENTS_DELETE_OWN,
+                PermissionCode.COMMENTS_REPORT,
+                PermissionCode.PUBLICATIONS_LIKE,
+            }
+            if role != "translator"
+            else set()
+        )
+        assert await get_permissions(session, user_id) == reader_permissions | reporting[role]
         with pytest.raises(PermissionDenied):
             await require_permission(session, user_id, PermissionCode.ROLES_ASSIGN)
 
@@ -248,8 +261,10 @@ async def test_union_of_roles_and_priority_grants_no_access(connection: AsyncCon
             PermissionCode.PUBLICATIONS_WRITE,
             PermissionCode.PUBLICATIONS_RESTORE,
             PermissionCode.PUBLICATIONS_SUBMIT,
-            PermissionCode.PUBLICATIONS_REVIEW,
             PermissionCode.PUBLICATIONS_REOPEN,
+            PermissionCode.TRANSLATIONS_READ_ASSIGNED,
+            PermissionCode.TRANSLATIONS_WRITE_ASSIGNED,
+            PermissionCode.TRANSLATIONS_SUBMIT_ASSIGNED,
             PermissionCode.MEDIA_UPLOAD,
             PermissionCode.MEDIA_READ_OWN,
             PermissionCode.MEDIA_READ_ALL,

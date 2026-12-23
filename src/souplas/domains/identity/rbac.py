@@ -31,6 +31,13 @@ class PermissionCode(StrEnum):
     PUBLICATIONS_PUBLISH = "publications.publish"
     PUBLICATIONS_REOPEN = "publications.reopen"
     PUBLICATIONS_WITHDRAW = "publications.withdraw"
+    PUBLICATIONS_REQUEST_WITHDRAWAL = "publications.request_withdrawal"
+    TRANSLATIONS_READ_ASSIGNED = "translations.read_assigned"
+    TRANSLATIONS_WRITE_ASSIGNED = "translations.write_assigned"
+    TRANSLATIONS_SUBMIT_ASSIGNED = "translations.submit_assigned"
+    TRANSLATIONS_ASSIGN = "translations.assign"
+    TRANSLATIONS_REVIEW = "translations.review"
+    HOMEPAGE_MANAGE = "homepage.manage"
     MEDIA_UPLOAD = "media.upload"
     MEDIA_READ_OWN = "media.read_own"
     MEDIA_READ_ALL = "media.read_all"
@@ -52,6 +59,8 @@ class PermissionCode(StrEnum):
     ADVERTISING_MANAGE = "advertising.manage"
     ANALYTICS_READ = "analytics.read"
     AUDIT_READ = "audit.read"
+    CONTACT_READ = "contact.read"
+    CONTACT_MANAGE = "contact.manage"
 
 
 class PermissionDenied(Exception):

@@ -11,11 +11,48 @@ async function receipt(origin: string, kind: 'publications' | 'advertisements', 
   } catch { return null }
 }
 
-async function event(origin: string, token: string, name: 'article.view' | 'ad.impression' | 'ad.click'): Promise<boolean> {
+async function event(origin: string, token: string, name: 'article.view' | 'page.view' | 'ad.impression' | 'ad.click'): Promise<boolean> {
   try {
     const response = await fetch(`${origin}/api/v1/analytics/events`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, event: name }), keepalive: true, cache: 'no-store' })
     return response.ok
   } catch { return false }
+}
+
+export type PublicPageType = 'home' | 'articles' | 'rubric' | 'scope' | 'theme' | 'theme_section' | 'institutional' | 'comments'
+
+export function PageViewTracker({ pageType, pageKey, language, apiOrigin }: {
+  pageType: PublicPageType; pageKey: string; language: Language; apiOrigin: string
+}) {
+  const started = useRef(false)
+  useEffect(() => {
+    started.current = false
+    let active = true
+    let timer: number | undefined
+    const schedule = () => {
+      if (document.visibilityState !== 'visible' || started.current || timer !== undefined) return
+      timer = window.setTimeout(() => {
+        timer = undefined
+        if (!active || started.current || document.visibilityState !== 'visible') return
+        started.current = true
+        void (async () => {
+          try {
+            const response = await fetch(`${apiOrigin}/api/v1/analytics/pages/receipt`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ page_type: pageType, page_key: pageKey, language }), cache: 'no-store',
+            })
+            if (response.ok) {
+              const issued = await response.json() as Receipt
+              if (active) await event(apiOrigin, issued.token, 'page.view')
+            }
+          } catch { /* Audience must not interrupt reading. */ }
+        })()
+      }, 250)
+    }
+    document.addEventListener('visibilitychange', schedule)
+    schedule()
+    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); document.removeEventListener('visibilitychange', schedule) }
+  }, [apiOrigin, language, pageKey, pageType])
+  return null
 }
 
 export function useAdvertisementMeasure(origin: string, id: string, language: Language, version: number) {

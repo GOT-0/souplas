@@ -321,7 +321,7 @@ async def test_campaign_checks_live_article_again_when_queued(
         service = NewsletterService(auth)
         campaign = await service.create(reporting_actors.editor.principal, content(article))
         await EditorialService(auth).withdraw(
-            reporting_actors.admin.principal,
+            reporting_actors.super_admin.principal,
             article.id,
             PublicationAction(expected_version=article.version, reason="Retrait"),
         )
@@ -590,7 +590,7 @@ async def test_audience_limit_refuses_partial_campaign_queue(
         assert summary.status == "draft" and summary.deliveries == {}
 
 
-async def test_empty_newsletter_downgrade_and_reupgrade_preserve_catalogue(
+async def test_editorial_downgrade_guard_preserves_newsletter_catalogue(
     auth_db: AuthDatabase,
 ) -> None:
     schema = await auth_db.connection.scalar(text("SELECT current_schema()"))
@@ -607,8 +607,8 @@ async def test_empty_newsletter_downgrade_and_reupgrade_preserve_catalogue(
         config = Config("alembic.ini")
         config.attributes["connection"] = connection
         config.attributes["version_table_schema"] = schema
-        command.downgrade(config, "0008_community")
-        command.upgrade(config, "head")
+        with pytest.raises(RuntimeError, match="must not be discarded"):
+            command.downgrade(config, "0008_community")
 
     await auth_db.connection.run_sync(migrate)
     after = list(

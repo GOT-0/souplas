@@ -93,7 +93,6 @@ async def _claim(
                             LiveTranslation.publication_id.in_(ids),
                             LiveTranslation.language == campaign.language,
                             Publication.published_at.is_not(None),
-                            LiveTranslation.version == Publication.published_version,
                         )
                     )
                 ).all()

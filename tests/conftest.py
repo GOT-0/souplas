@@ -74,13 +74,14 @@ class ReportingActors:
     editor: ReportingActor
     admin: ReportingActor
     reader: ReportingActor
+    super_admin: ReportingActor
 
 
 @pytest.fixture
 async def reporting_actors(auth_db: AuthDatabase) -> ReportingActors:
     actors = []
     now = utcnow()
-    for role in ("reporter", "reporter", "editor", "admin", "reader"):
+    for role in ("reporter", "reporter", "editor", "admin", "reader", "super_admin"):
         user_id, session_id = uuid.uuid4(), uuid.uuid4()
         token = secrets.token_urlsafe(32)
         await auth_db.connection.execute(

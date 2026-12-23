@@ -5,9 +5,10 @@ import { notFound } from 'next/navigation'
 
 import { NewsletterSignup } from '@/components/newsletter-signup'
 import { AdvertisementPlacement } from '@/components/advertisement'
+import { PageViewTracker } from '@/components/analytics-tracker'
 import { getPlacements, publicApiOrigin } from '@/lib/advertising'
 import { copy, formatDate, isLanguage, type Language } from '@/lib/locale'
-import { getPublication, listPublications, type PublicationSummary, type PublicMedia } from '@/lib/publications'
+import { getPublication, homepagePublications, listPublications, type PublicationSummary, type PublicMedia, type PublicPublicationCard } from '@/lib/publications'
 import { taxonomyLabel } from '@/lib/taxonomy'
 
 export const dynamic = 'force-dynamic'
@@ -46,8 +47,9 @@ export default async function HomePage({ params, searchParams }: Props) {
   const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 && parsedPage <= 10000 ? parsedPage : 1
   const adsPromise = getPlacements('homepage', lang)
   let liveSummaries: PublicationSummary[] = []
+  let homepageCards: PublicPublicationCard[] | null = null
   let apiUnavailable = false
-  try { liveSummaries = await listPublications(lang, (page - 1) * 10) }
+  try { [liveSummaries, homepageCards] = await Promise.all([listPublications(lang, (page - 1) * 10), homepagePublications(lang).catch(error => { console.error('Homepage selection unavailable', error); return null })]) }
   catch { apiUnavailable = true }
   if (apiUnavailable) return <main className="page-shell empty-state" role="alert"><h1>{copy[lang].unavailable}</h1><p>{copy[lang].unavailableDescription}</p><Link className="text-link" href={`/${lang}`}>{copy[lang].retry} →</Link></main>
   const summaries = liveSummaries
@@ -55,20 +57,22 @@ export default async function HomePage({ params, searchParams }: Props) {
     const detail = await getPublication(lang, summary.slug).catch(() => null)
     return { ...summary, cover: detail?.media.find((item) => item.is_cover) ?? detail?.media[0] ?? null }
   }))
-  const [lead, ...rest] = stories
+  const heroStories: Story[] = homepageCards ? homepageCards.map(item => ({ ...item, cover: item.cover_media })) : stories.slice(0, 3)
+  const [lead, ...teasers] = heroStories
+  const heroIds = new Set(heroStories.map(item => item.id))
+  const rest = stories.filter(item => !heroIds.has(item.id))
   const scopeSummaries = await Promise.all((['regional', 'national', 'international'] as const).map(scope => listPublications(lang, 0, { geographic_scope: scope }).catch(() => [])))
   const scopeLabels = {
     fr: ['Actualité régionale', 'Actualité nationale', 'Actualité internationale'],
     ht: ['Nouvèl rejyonal', 'Nouvèl nasyonal', 'Nouvèl entènasyonal'],
     en: ['Regional news', 'National news', 'International news'],
   }[lang]
-  const teasers = rest.slice(0, 2)
   const trend = rest.slice(0, 4)
   const featured = rest.slice(4, 10)
   const text = labels[lang]
   const advertisements = await adsPromise
 
-  return <main className="magazine-home">
+  return <main className="magazine-home"><PageViewTracker pageType="home" pageKey="home" language={lang} apiOrigin={publicApiOrigin()} />
     {lead ? <>
       <section className="magazine-hero" aria-label={text.hero}>
         <div className="magazine-hero__visual"><StoryImage story={lead} priority /><div className="magazine-hero__shade" /></div>

@@ -1,6 +1,7 @@
 import unicodedata
 import uuid
-from datetime import date, datetime
+from datetime import date
+from typing import Any
 
 from sqlalchemy import Select, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,17 +9,17 @@ from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
 from souplas.core.config import get_settings
-from souplas.domains.editorial.errors import EditorialNotFound
+from souplas.domains.editorial.errors import EditorialInvalidFilters, EditorialNotFound
 from souplas.models.editorial import (
     Country,
     HaitiDepartment,
+    HomepageSelection,
     LiveTranslation,
     Publication,
     PublicationRevision,
+    TranslationWorkflow,
 )
-from souplas.models.identity import UserProfile
 from souplas.models.media import LiveMedia, MediaAsset
-from souplas.models.reporting import Report
 from souplas.schemas.editorial import (
     EditorialCategory,
     EditorialRubric,
@@ -37,8 +38,152 @@ _ACCENT_TARGET = "aaaaaaeeeeiiiiooooouuuuyycn"
 
 
 class PublicPublicationService:
+    async def _validate_filters(
+        self,
+        scope: GeographicScope | None,
+        department: str | None,
+        country: str | None,
+        continent: str | None,
+        start: date | None,
+        end: date | None,
+    ) -> None:
+        if start is not None and end is not None and start > end:
+            raise EditorialInvalidFilters()
+        if department is not None:
+            if (
+                scope not in (None, "regional")
+                or country not in (None, "HT")
+                or continent is not None
+            ):
+                raise EditorialInvalidFilters()
+            if not await self.session.scalar(
+                select(HaitiDepartment.code).where(HaitiDepartment.code == department)
+            ):
+                raise EditorialInvalidFilters()
+        if scope in ("regional", "national") and (
+            country not in (None, "HT") or continent is not None
+        ):
+            raise EditorialInvalidFilters()
+        if continent is not None and continent not in (
+            "Africa",
+            "America",
+            "Antarctica",
+            "Asia",
+            "Europe",
+            "Oceania",
+        ):
+            raise EditorialInvalidFilters()
+        if country is not None:
+            found = await self.session.get(Country, country)
+            if (
+                found is None
+                or (scope == "international" and country == "HT")
+                or (continent is not None and found.continent != continent)
+            ):
+                raise EditorialInvalidFilters()
+
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def homepage(self, language: Language) -> list[PublicPublicationCard]:
+        async with self.session.begin():
+            selection = await self.session.get(HomepageSelection, 1)
+            ids = selection.publication_ids if selection else []
+            query = (
+                self._query()
+                .with_only_columns(
+                    Publication.id,
+                    LiveTranslation.language,
+                    LiveTranslation.slug,
+                    LiveTranslation.title,
+                    LiveTranslation.excerpt,
+                    LiveTranslation.signature.label("author_display_name"),
+                    TranslationWorkflow.public_updated_at,
+                    TranslationWorkflow.first_published_at.is_(None).label(
+                        "publication_date_is_estimated"
+                    ),
+                    func.coalesce(
+                        TranslationWorkflow.first_published_at,
+                        Publication.published_at,
+                    ).label("published_at"),
+                    PublicationRevision.snapshot["geographic_scope"].astext.label(
+                        "geographic_scope"
+                    ),
+                    PublicationRevision.snapshot["category"].astext.label("category"),
+                    func.coalesce(
+                        PublicationRevision.snapshot["topics"], text("'[]'::jsonb")
+                    ).label("topics"),
+                    func.coalesce(
+                        PublicationRevision.snapshot["country_code"].astext,
+                        Publication.country_code,
+                    ).label("country_code"),
+                    PublicationRevision.snapshot["department_code"].astext.label("department_code"),
+                    PublicationRevision.snapshot["locality"].astext.label("locality"),
+                    Country.continent.label("continent"),
+                )
+                .where(LiveTranslation.language == language)
+            )
+            selected = []
+            if ids:
+                rows = await self.session.execute(query.where(Publication.id.in_(ids)))
+                by_id = {
+                    row["id"]: PublicPublicationCard.model_validate(dict(row))
+                    for row in rows.mappings()
+                }
+                selected = [by_id[identifier] for identifier in ids if identifier in by_id]
+            if selected:
+                cards = selected
+            else:
+                rows = await self.session.execute(
+                    query.order_by(
+                        func.coalesce(
+                            TranslationWorkflow.first_published_at,
+                            Publication.published_at,
+                        ).desc(),
+                        Publication.id,
+                    ).limit(3)
+                )
+                cards = [PublicPublicationCard.model_validate(dict(row)) for row in rows.mappings()]
+            if cards:
+                media_rows = await self.session.execute(
+                    select(LiveMedia, MediaAsset)
+                    .join(MediaAsset, MediaAsset.id == LiveMedia.media_id)
+                    .join(Publication, Publication.id == LiveMedia.publication_id)
+                    .join(
+                        LiveTranslation,
+                        (LiveTranslation.publication_id == LiveMedia.publication_id)
+                        & (LiveTranslation.language == LiveMedia.language),
+                    )
+                    .where(
+                        LiveMedia.publication_id.in_([card.id for card in cards]),
+                        LiveMedia.language == language,
+                        LiveMedia.version == LiveTranslation.version,
+                        MediaAsset.status == "active",
+                    )
+                    .order_by(
+                        LiveMedia.publication_id, LiveMedia.is_cover.desc(), LiveMedia.position
+                    )
+                )
+                covers: dict[uuid.UUID, PublicMedia] = {}
+                for placement, asset in media_rows:
+                    if placement.publication_id not in covers:
+                        covers[placement.publication_id] = PublicMedia(
+                            media_id=asset.id,
+                            language=placement.language,
+                            position=placement.position,
+                            is_cover=placement.is_cover,
+                            alt_text=placement.alt_text,
+                            caption=placement.caption,
+                            credit=asset.credit,
+                            license=asset.license,
+                            content_type=asset.content_type,
+                            width=asset.width,
+                            height=asset.height,
+                            url=f"{get_settings().api_v1_prefix}/media/{asset.id}/content",
+                        )
+                for card in cards:
+                    card.cover_media = covers.get(card.id)
+            return cards
 
     async def countries(self) -> list[dict[str, str]]:
         async with self.session.begin():
@@ -57,7 +202,7 @@ class PublicPublicationService:
             return [dict(row) for row in rows.mappings()]
 
     @staticmethod
-    def _query() -> Select[tuple[uuid.UUID, str, str, str, str, str, datetime | None]]:
+    def _query() -> Select[*tuple[Any, ...]]:
         return (
             select(
                 Publication.id,
@@ -65,8 +210,18 @@ class PublicPublicationService:
                 LiveTranslation.slug,
                 LiveTranslation.title,
                 LiveTranslation.excerpt,
+                LiveTranslation.signature.label("author_display_name"),
+                TranslationWorkflow.public_updated_at,
+                TranslationWorkflow.first_published_at.is_(None).label(
+                    "publication_date_is_estimated"
+                ),
                 LiveTranslation.body,
-                Publication.published_at,
+                LiveTranslation.body_document,
+                LiveTranslation.public_references,
+                LiveTranslation.references_document,
+                func.coalesce(
+                    TranslationWorkflow.first_published_at, Publication.published_at
+                ).label("published_at"),
                 PublicationRevision.snapshot["geographic_scope"].astext.label("geographic_scope"),
                 PublicationRevision.snapshot["category"].astext.label("category"),
                 func.coalesce(PublicationRevision.snapshot["topics"], text("'[]'::jsonb")).label(
@@ -81,13 +236,18 @@ class PublicPublicationService:
             )
             .join(
                 LiveTranslation,
-                (LiveTranslation.publication_id == Publication.id)
-                & (LiveTranslation.version == Publication.published_version),
+                LiveTranslation.publication_id == Publication.id,
+            )
+            .join(
+                TranslationWorkflow,
+                (TranslationWorkflow.publication_id == LiveTranslation.publication_id)
+                & (TranslationWorkflow.language == LiveTranslation.language)
+                & (TranslationWorkflow.published_version == LiveTranslation.version),
             )
             .join(
                 PublicationRevision,
                 (PublicationRevision.publication_id == Publication.id)
-                & (PublicationRevision.version == Publication.published_version),
+                & (PublicationRevision.version == LiveTranslation.version),
             )
             .outerjoin(
                 Country,
@@ -115,6 +275,14 @@ class PublicPublicationService:
         published_to: date | None = None,
     ) -> list[PublicPublicationSummary]:
         async with self.session.begin():
+            await self._validate_filters(
+                geographic_scope,
+                department_code,
+                country_code,
+                continent,
+                published_from,
+                published_to,
+            )
             query = (
                 self._query()
                 .with_only_columns(
@@ -123,7 +291,14 @@ class PublicPublicationService:
                     LiveTranslation.slug,
                     LiveTranslation.title,
                     LiveTranslation.excerpt,
-                    Publication.published_at,
+                    LiveTranslation.signature.label("author_display_name"),
+                    TranslationWorkflow.public_updated_at,
+                    TranslationWorkflow.first_published_at.is_(None).label(
+                        "publication_date_is_estimated"
+                    ),
+                    func.coalesce(
+                        TranslationWorkflow.first_published_at, Publication.published_at
+                    ).label("published_at"),
                     PublicationRevision.snapshot["geographic_scope"].astext.label(
                         "geographic_scope"
                     ),
@@ -162,9 +337,13 @@ class PublicPublicationService:
             if continent is not None:
                 query = query.where(Country.continent == continent)
             if published_from is not None:
-                query = query.where(func.date(Publication.published_at) >= published_from)
+                query = query.where(
+                    func.date(TranslationWorkflow.first_published_at) >= published_from
+                )
             if published_to is not None:
-                query = query.where(func.date(Publication.published_at) <= published_to)
+                query = query.where(
+                    func.date(TranslationWorkflow.first_published_at) <= published_to
+                )
             if topic is not None:
                 query = query.where(PublicationRevision.snapshot["topics"].contains([topic]))
             if major_issues:
@@ -182,7 +361,7 @@ class PublicPublicationService:
                     )
                 )
             rows = await self.session.execute(
-                query.order_by(Publication.published_at.desc(), Publication.id)
+                query.order_by(TranslationWorkflow.first_published_at.desc(), Publication.id)
                 .limit(limit)
                 .offset(offset)
             )
@@ -204,12 +383,15 @@ class PublicPublicationService:
     ) -> PublicPublicationPage:
         normalized_query = self._normalize_query(query) if query else ""
         async with self.session.begin():
-            statement = (
-                self._query()
-                .outerjoin(Report, Report.id == Publication.source_report_id)
-                .outerjoin(UserProfile, UserProfile.user_id == Report.created_by)
-                .where(LiveTranslation.language == language)
+            await self._validate_filters(
+                geographic_scope,
+                department_code,
+                country_code,
+                continent,
+                published_from,
+                published_to,
             )
+            statement = self._query().where(LiveTranslation.language == language)
             filters = []
             if rubric is not None:
                 filters.append(PublicationRevision.snapshot["category"].astext == rubric)
@@ -232,9 +414,9 @@ class PublicPublicationService:
             if continent is not None:
                 filters.append(Country.continent == continent)
             if published_from is not None:
-                filters.append(func.date(Publication.published_at) >= published_from)
+                filters.append(func.date(TranslationWorkflow.first_published_at) >= published_from)
             if published_to is not None:
-                filters.append(func.date(Publication.published_at) <= published_to)
+                filters.append(func.date(TranslationWorkflow.first_published_at) <= published_to)
             if normalized_query:
                 pattern = (
                     "%"
@@ -249,7 +431,7 @@ class PublicPublicationService:
                     LiveTranslation.title,
                     LiveTranslation.body,
                     LiveTranslation.excerpt,
-                    UserProfile.display_name,
+                    LiveTranslation.signature,
                     PublicationRevision.snapshot["category"].astext,
                     PublicationRevision.snapshot["topics"].astext,
                 )
@@ -273,7 +455,14 @@ class PublicPublicationService:
                     LiveTranslation.slug,
                     LiveTranslation.title,
                     LiveTranslation.excerpt,
-                    Publication.published_at,
+                    LiveTranslation.signature.label("author_display_name"),
+                    TranslationWorkflow.public_updated_at,
+                    TranslationWorkflow.first_published_at.is_(None).label(
+                        "publication_date_is_estimated"
+                    ),
+                    func.coalesce(
+                        TranslationWorkflow.first_published_at, Publication.published_at
+                    ).label("published_at"),
                     PublicationRevision.snapshot["geographic_scope"].astext.label(
                         "geographic_scope"
                     ),
@@ -288,9 +477,8 @@ class PublicPublicationService:
                     PublicationRevision.snapshot["department_code"].astext.label("department_code"),
                     PublicationRevision.snapshot["locality"].astext.label("locality"),
                     Country.continent.label("continent"),
-                    UserProfile.display_name.label("author_display_name"),
                 )
-                .order_by(Publication.published_at.desc(), Publication.id)
+                .order_by(TranslationWorkflow.first_published_at.desc(), Publication.id)
                 .limit(limit)
                 .offset(offset)
             )
@@ -300,10 +488,15 @@ class PublicPublicationService:
                     select(LiveMedia, MediaAsset)
                     .join(MediaAsset, MediaAsset.id == LiveMedia.media_id)
                     .join(Publication, Publication.id == LiveMedia.publication_id)
+                    .join(
+                        LiveTranslation,
+                        (LiveTranslation.publication_id == LiveMedia.publication_id)
+                        & (LiveTranslation.language == LiveMedia.language),
+                    )
                     .where(
                         LiveMedia.publication_id.in_([item.id for item in items]),
                         LiveMedia.language == language,
-                        LiveMedia.version == Publication.published_version,
+                        LiveMedia.version == LiveTranslation.version,
                         MediaAsset.status == "active",
                     )
                     .order_by(
@@ -349,9 +542,17 @@ class PublicPublicationService:
 
     @staticmethod
     def _normalized_field(
-        field: ColumnElement[str | None] | InstrumentedAttribute[str],
+        field: ColumnElement[str | None]
+        | InstrumentedAttribute[str]
+        | InstrumentedAttribute[str | None],
     ) -> ColumnElement[str]:
-        return func.translate(func.lower(func.coalesce(field, "")), _ACCENT_SOURCE, _ACCENT_TARGET)
+        return func.lower(
+            func.translate(
+                func.coalesce(field, ""),
+                _ACCENT_SOURCE + _ACCENT_SOURCE.upper(),
+                _ACCENT_TARGET * 2,
+            )
+        )
 
     async def get(self, language: Language, slug: str) -> PublicPublicationResponse:
         async with self.session.begin():
@@ -374,7 +575,7 @@ class PublicPublicationService:
                 .join(Publication, Publication.id == LiveTranslation.publication_id)
                 .where(
                     LiveTranslation.publication_id == response.id,
-                    LiveTranslation.version == Publication.published_version,
+                    Publication.published_at.is_not(None),
                 )
             )
             response.available_languages = dict(localized.all())
@@ -382,10 +583,15 @@ class PublicPublicationService:
                 select(LiveMedia, MediaAsset)
                 .join(MediaAsset, MediaAsset.id == LiveMedia.media_id)
                 .join(Publication, Publication.id == LiveMedia.publication_id)
+                .join(
+                    LiveTranslation,
+                    (LiveTranslation.publication_id == LiveMedia.publication_id)
+                    & (LiveTranslation.language == LiveMedia.language),
+                )
                 .where(
                     LiveMedia.publication_id == response.id,
                     LiveMedia.language == language,
-                    LiveMedia.version == Publication.published_version,
+                    LiveMedia.version == LiveTranslation.version,
                     MediaAsset.status == "active",
                 )
                 .order_by(LiveMedia.position)

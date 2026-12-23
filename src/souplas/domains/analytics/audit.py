@@ -13,6 +13,7 @@ from souplas.models import (
     AdvertisementEvent,
     AuthEvent,
     CommentEvent,
+    ContactEvent,
     MediaEvent,
     NewsletterCampaignEvent,
     NewsletterSubscriberEvent,
@@ -21,6 +22,7 @@ from souplas.models import (
     ReportingEvent,
     UserRole,
 )
+from souplas.models.editorial import HomepageSelectionEvent, WithdrawalRequest
 from souplas.schemas.analytics import AuditResponse
 
 
@@ -46,6 +48,14 @@ class AuditService:
                 raise AnalyticsError()
             sources: list[Any] = []
             for model, name, kind, entity, actor, version in (
+                (
+                    ContactEvent,
+                    "contact",
+                    "contact_message",
+                    ContactEvent.message_id,
+                    ContactEvent.actor_id,
+                    ContactEvent.version,
+                ),
                 (
                     AuthEvent,
                     "auth",
@@ -147,6 +157,45 @@ class AuditService:
                         role_actor.label("actor_id"),
                         literal(role_action).label("action"),
                         literal(None, Integer()).label("version"),
+                        occurred.label("occurred_at"),
+                    ).where(occurred.between(start, end))
+                )
+            request = WithdrawalRequest
+            sources.append(
+                select(
+                    HomepageSelectionEvent.id.label("event_id"),
+                    literal("editorial").label("domain"),
+                    literal("homepage").label("entity_type"),
+                    literal(None, UUID()).label("entity_id"),
+                    HomepageSelectionEvent.actor_id.label("actor_id"),
+                    literal("homepage.selection.updated").label("action"),
+                    HomepageSelectionEvent.version.label("version"),
+                    HomepageSelectionEvent.occurred_at.label("occurred_at"),
+                ).where(HomepageSelectionEvent.occurred_at.between(start, end))
+            )
+            for action, actor, occurred, revision in (
+                (
+                    literal("withdrawal.requested"),
+                    request.requested_by,
+                    request.requested_at,
+                    request.public_version,
+                ),
+                (
+                    literal("withdrawal.") + request.status,
+                    request.decided_by,
+                    request.decided_at,
+                    request.decision_public_version,
+                ),
+            ):
+                sources.append(
+                    select(
+                        request.id.label("event_id"),
+                        literal("editorial").label("domain"),
+                        literal("publication").label("entity_type"),
+                        request.publication_id.label("entity_id"),
+                        actor.label("actor_id"),
+                        action.label("action"),
+                        revision.label("version"),
                         occurred.label("occurred_at"),
                     ).where(occurred.between(start, end))
                 )

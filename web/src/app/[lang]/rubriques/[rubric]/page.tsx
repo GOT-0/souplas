@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 
 type Props = {
   params: Promise<{ lang: string; rubric: string }>
-  searchParams: Promise<{ q?: string | string[]; page?: string | string[] }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
 const intros = {
@@ -29,19 +29,13 @@ export default async function RubricPage({ params, searchParams }: Props) {
   const { lang, rubric } = await params
   if (!isLanguage(lang) || !isEditorialRubric(rubric)) notFound()
   const filters = await searchParams
-  const rawPage = Array.isArray(filters.page) ? filters.page[0] : filters.page
-  const rawQuery = Array.isArray(filters.q) ? filters.q[0] : filters.q
-  const parsedPage = Number(rawPage ?? 1)
-  const page = Number.isSafeInteger(parsedPage) && parsedPage >= 1 ? parsedPage : 1
-  const query = (rawQuery ?? '').trim().slice(0, 120)
 
   return (
     <PublicationListing
+      rawFilters={filters}
       language={lang}
       title={taxonomyLabel(lang, rubric)}
       intro={intros[lang]}
-      query={query}
-      page={page}
       rubric={rubric}
       path={`/${lang}/rubriques/${rubric}`}
     />

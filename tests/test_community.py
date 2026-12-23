@@ -371,7 +371,7 @@ async def test_withdraw_hides_discussion_but_author_can_still_delete(
     another = await comment(auth_db, article, actors.other)
     async with auth_db.service() as auth:
         await EditorialService(auth).withdraw(
-            actors.admin.principal,
+            actors.super_admin.principal,
             article.id,
             PublicationAction(expected_version=article.version, reason="Retrait editorial"),
         )

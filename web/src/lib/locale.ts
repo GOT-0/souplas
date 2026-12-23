@@ -69,5 +69,11 @@ const dateLocales: Record<Language, string> = { fr: 'fr-FR', ht: 'fr-HT', en: 'e
 export function formatDate(value: string, language: Language): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
-  return new Intl.DateTimeFormat(dateLocales[language], { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date)
+  return new Intl.DateTimeFormat(dateLocales[language], { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Port-au-Prince' }).format(date)
+}
+
+export function formatPublicationDate(value: string, language: Language): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Intl.DateTimeFormat(dateLocales[language], { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Port-au-Prince', timeZoneName: 'short' }).format(date)
 }

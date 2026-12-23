@@ -18,6 +18,13 @@ La migration `0005_publications_revisions` ajoute `publications.read`,
 `publications.write` et `publications.restore` aux roles `editor` et `admin`.
 Voir [EDITORIAL.md](EDITORIAL.md) pour les controles combines lors de la creation
 et de la restauration.
+Depuis `0022_editorial_release_grants`, le rédacteur soumet ses articles, l’Admin
+peut relire les contributions des autres et seul le Super Admin peut publier ou retirer
+un article en ligne. Un retour à la migration précédente conserve cette restriction.
+La migration `0023_editorial_withdrawals` ajoute `publications.request_withdrawal`
+à l’Admin et au Super Admin pour demander et suivre un retrait.
+La migration `0024_homepage_selection` ajoute `homepage.manage` à l’Admin et au
+Super Admin pour choisir et ordonner les titres de la une.
 Les valeurs de `priority` ne creent aucun droit ni heritage implicite.
 Les permissions sont exclusivement les associations explicites en base.
 

@@ -132,6 +132,16 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .statistics-table th,.statistics-table td { border-bottom:1px solid var(--private-rule); padding:13px 12px; }
 .statistics-table th { color:var(--private-muted); font-size:12px; text-transform:uppercase; letter-spacing:.07em; }
 .statistics-table td:first-child,.statistics-table th:first-child { padding-left:0; }
+.audience-chart { overflow-x:auto; margin:20px 0 28px; border:1px solid var(--private-rule); padding:16px; }
+.audience-chart__bars { display:flex; align-items:end; gap:3px; min-width:600px; height:150px; }
+.audience-chart__day { flex:1; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:end; gap:5px; min-width:5px; }
+.audience-chart__bar { display:block; width:100%; background:var(--private-accent); min-height:2px; }
+.audience-chart__day small { font-size:9px; color:var(--private-muted); white-space:nowrap; }
+.audience-grids { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:30px; }
+.audience-breakdown,.audience-top { list-style:none; padding:0; margin:0 0 20px; }
+.audience-breakdown li,.audience-top li { display:flex; justify-content:space-between; gap:15px; border-bottom:1px solid var(--private-rule); padding:10px 0; }
+.audience-top a { color:var(--private-accent); }
+@media(max-width:700px){.audience-grids{grid-template-columns:1fr}}
 .subscription-filters input { box-sizing:border-box; width:100%; min-width:0; border:1px solid #b9bcb9; background:#fff; padding:11px 13px; font:16px Arial,sans-serif; max-width:225px; }
 .newsletter-picker { display:grid; gap:20px; }
 .newsletter-picker > label { display:grid; gap:8px; font-size:13px; font-weight:700; }
@@ -212,3 +222,38 @@ button:disabled { opacity:.5; cursor:not-allowed; }
 .admin-directory__arrow { color:var(--private-accent); font-size:19px; }
 @media(max-width:1000px){.workspace-shell{grid-template-columns:1fr}.workspace-sidebar{background:#15151a;border-bottom:0}.workspace-sidebar nav a:hover{background:#29292f}.workspace-account{border-top:0}}
 @media(max-width:700px){.private-topbar{height:72px;gap:12px}.private-brand{gap:9px}.private-brand img{width:110px}.private-brand span{padding-left:9px;font-size:9px}.private-topbar a:last-child{font-size:11px}.account-frame{width:calc(100% - 32px);margin:32px auto 65px}.account-intro h1{font-size:43px}.account-intro p:not(.eyebrow){font-size:16px}.account-card{padding:26px 21px}.workspace-shell{min-height:calc(100vh - 72px)}.workspace-sidebar{padding:18px 12px}.workspace-sidebar nav{display:flex;gap:0}.workspace-sidebar nav a{padding:8px 10px;font-size:12px}.workspace-account{padding:10px}.workspace-content{padding:30px 18px 70px}.admin-stats{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:30px}.admin-stats>div{min-height:100px;padding:17px;border-bottom:1px solid var(--private-rule)}.admin-stats>div:nth-child(2){border-right:0}.admin-stats>div:nth-child(n+3){border-bottom:0}.admin-stats strong{font-size:36px}.admin-directory__heading{display:block}.admin-directory__heading span{display:block;margin-top:5px}.admin-directory__link{grid-template-columns:30px minmax(0,1fr) 20px;gap:10px;min-height:94px}.admin-directory__link strong{font-size:18px}.admin-directory__link small{font-size:12px}}
+
+.translation-editor { min-width: 0; }
+.release-panel { scroll-margin-top:24px; overflow-wrap:anywhere; }
+.release-current { padding:16px; border-left:3px solid #BD0717; background:#fafafa; margin-block:18px; }
+.release-language { padding-block:20px; border-top:1px solid #ccc; min-width:0; }
+.release-summary { display:grid; gap:10px; margin-block:20px; }
+.release-summary > div { display:grid; grid-template-columns:minmax(130px,1fr) minmax(0,2fr); gap:12px; }
+.release-summary dt { color:#555; }
+.release-summary dd { margin:0; }
+.release-language summary { cursor:pointer; font-weight:700; }
+.release-panel .checkbox-label { min-height:44px; }
+@media(max-width:700px) { .release-summary > div { grid-template-columns:minmax(0,1fr); gap:3px; } }
+.workspace-tabs { display:flex; flex-wrap:wrap; gap:10px; margin-block:20px; }
+.workspace-tabs a { padding:10px 14px; min-height:44px; border:1px solid #aaa; text-decoration:none; }
+.workspace-tabs a[aria-current=page] { background:#BD0717; border-color:#BD0717; color:#fff; }
+.rich-editor { border: 1px solid #9b9b9b; background: #fff; min-width: 0; }
+.rich-editor__label { margin: 0; padding: 12px; font-weight: 700; }
+.rich-editor__toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-block: 1px solid #ddd; }
+.rich-editor__toolbar button, .rich-editor__insert button { border: 1px solid #aaa; background: #fff; color: #222; min-height: 40px; padding: 6px 10px; cursor: pointer; }
+.rich-editor__toolbar button[aria-pressed=true] { background: #BD0717; color: #fff; border-color: #BD0717; }
+.rich-editor__surface { min-height: 180px; padding: 16px; overflow-wrap: anywhere; outline-offset: -3px; }
+.rich-editor__surface:focus-visible { outline: 2px solid #BD0717; }
+.rich-editor__surface p { margin: 0 0 1em; }
+.rich-editor__surface img, .editor-preview img { max-width: 100%; height: auto; }
+.rich-editor__surface table { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.rich-editor__surface th, .rich-editor__surface td { border: 1px solid #888; min-width: 50px; padding: 8px; vertical-align: top; }
+.rich-editor__surface blockquote { border-left: 3px solid #BD0717; margin-inline: 0; padding-left: 16px; }
+.rich-editor__insert { padding: 12px; display: grid; gap: 12px; }
+.rich-editor__insert summary { cursor: pointer; font-weight: 700; }
+.rich-editor__insert label { display: grid; gap: 6px; }
+.editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.editor-preview { border-top: 2px solid #BD0717; margin-top: 24px; padding-top: 20px; overflow-wrap: anywhere; }
+.editor-comparison { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; margin-block: 16px; }
+.editor-comparison > div { border: 1px solid #bbb; padding: 12px; overflow-wrap: anywhere; }
+@media(max-width:700px) { .editor-comparison { grid-template-columns: minmax(0,1fr); } .rich-editor__toolbar button { min-height:44px; } }

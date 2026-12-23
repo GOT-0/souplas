@@ -19,7 +19,6 @@ async def live_revision(session: AsyncSession, publication_id: uuid.UUID, langua
             Publication.id == publication_id,
             Publication.published_at.is_not(None),
             LiveTranslation.language == language,
-            LiveTranslation.version == Publication.published_version,
         )
     )
     if version is None:
@@ -39,7 +38,6 @@ def visible_comments() -> Select[Comment]:
             and_(
                 LiveTranslation.publication_id == Publication.id,
                 LiveTranslation.language == Comment.language,
-                LiveTranslation.version == Publication.published_version,
             ),
         )
         .outerjoin(parent, parent.id == Comment.parent_id)

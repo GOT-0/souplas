@@ -1,7 +1,7 @@
 import uuid
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import insert, select, update
 from sqlalchemy.exc import DBAPIError
 
 from conftest import AuthDatabase, ReportingActors
@@ -17,13 +17,15 @@ from souplas.domains.editorial.service import EditorialService
 from souplas.domains.identity.rbac import PermissionDenied
 from souplas.models.auth import AuthSession
 from souplas.models.editorial import LiveTranslation, PublicationEvent, PublicationRevision
-from souplas.models.identity import User, UserRole
+from souplas.models.identity import Permission, Role, RolePermission, User, UserRole
 from souplas.schemas.editorial import (
     PublicationAction,
     PublicationResponse,
     PublicationRestore,
     PublicationReview,
     TranslationUpdate,
+    WithdrawalCreate,
+    WithdrawalDecision,
 )
 from test_editorial import publication
 
@@ -46,7 +48,7 @@ async def released(db: AuthDatabase, actors: ReportingActors) -> PublicationResp
     article = await approved(db, actors)
     async with db.service() as auth:
         return await EditorialService(auth).publish(
-            actors.admin.principal, article.id, article.version
+            actors.super_admin.principal, article.id, article.version
         )
 
 
@@ -58,7 +60,7 @@ async def test_release_requires_approval_and_preserves_decision_history(
     async with auth_db.service() as auth:
         service = EditorialService(auth)
         with pytest.raises(EditorialError):
-            await service.publish(actors.admin.principal, article.id, 1)
+            await service.publish(actors.super_admin.principal, article.id, 1)
         article = await service.submit(actors.editor.principal, article.id, 1)
         assert (
             article.status == "submitted"
@@ -78,7 +80,7 @@ async def test_release_requires_approval_and_preserves_decision_history(
         assert (
             article.status == "approved" and article.approved_by == actors.admin.principal.user_id
         )
-        article = await service.publish(actors.admin.principal, article.id, 3)
+        article = await service.publish(actors.super_admin.principal, article.id, 3)
         assert (
             article.status == "published"
             and article.version == 4
@@ -114,10 +116,71 @@ async def test_release_requires_approval_and_preserves_decision_history(
             "continent",
             "media",
             "available_languages",
+            "body_document",
+            "public_references",
+            "references_document",
+            "author_display_name",
+            "public_updated_at",
+            "publication_date_is_estimated",
         }
         assert public.available_languages == {"fr": "acces-eau"}
         assert "Notes originales" not in public.model_dump_json()
     assert await auth_db.connection.scalar(select(LiveTranslation.version)) == 3
+
+
+async def test_pending_withdrawal_survives_republication_and_audit_failure(
+    auth_db: AuthDatabase,
+    reporting_actors: ReportingActors,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    actors = reporting_actors
+    article = await released(auth_db, actors)
+    async with auth_db.service() as auth:
+        service = EditorialService(auth)
+        request = await service.request_withdrawal(
+            actors.admin.principal,
+            article.id,
+            WithdrawalCreate(
+                expected_version=article.version, reason="Vérifier", request_id=uuid.uuid4()
+            ),
+        )
+        draft = await service.reopen(
+            actors.editor.principal,
+            article.id,
+            PublicationAction(expected_version=article.version, reason="Corriger"),
+        )
+        submitted = await service.submit(actors.editor.principal, article.id, draft.version)
+        reviewed = await service.review(
+            actors.admin.principal,
+            article.id,
+            PublicationReview(expected_version=submitted.version, decision="approve"),
+        )
+        updated = await service.publish(actors.super_admin.principal, article.id, reviewed.version)
+        decision = WithdrawalDecision(
+            expected_version=updated.version, decision="accept", reason="Archiver"
+        )
+
+        async def fail_after_flush(*args, **kwargs):
+            await auth.session.flush()
+            raise RuntimeError("audit indisponible")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_record", fail_after_flush)
+            with pytest.raises(RuntimeError, match="audit indisponible"):
+                await service.decide_withdrawal(
+                    actors.super_admin.principal, article.id, request.id, decision
+                )
+        assert (
+            await service.get(actors.admin.principal, article.id)
+        ).published_version == updated.published_version
+        pending = await service.withdrawals(actors.admin.principal, article.id, "pending", 10, 0)
+        assert len(pending) == 1 and pending[0].public_version == article.published_version
+        accepted = await service.decide_withdrawal(
+            actors.super_admin.principal, article.id, request.id, decision
+        )
+        assert (
+            accepted.decision_public_version == updated.published_version != request.public_version
+        )
 
 
 async def test_drafts_and_approved_articles_are_not_public(
@@ -157,22 +220,32 @@ async def test_workflow_checks_rbac_before_mutation(
         assert (await service.get(reporting_actors.editor.principal, article.id)).version == 1
 
 
-async def test_editor_cannot_publish_or_withdraw(
+async def test_only_super_admin_can_publish_or_withdraw_even_with_a_legacy_grant(
     auth_db: AuthDatabase, reporting_actors: ReportingActors
 ) -> None:
     article = await approved(auth_db, reporting_actors)
+    admin_role = await auth_db.connection.scalar(select(Role.id).where(Role.code == "admin"))
+    for code in ("publications.publish", "publications.withdraw"):
+        permission = await auth_db.connection.scalar(
+            select(Permission.id).where(Permission.code == code)
+        )
+        await auth_db.connection.execute(
+            insert(RolePermission).values(role_id=admin_role, permission_id=permission)
+        )
     async with auth_db.service() as auth:
-        with pytest.raises(PermissionDenied):
-            await EditorialService(auth).publish(reporting_actors.editor.principal, article.id, 3)
+        for actor in (reporting_actors.editor, reporting_actors.admin):
+            with pytest.raises(PermissionDenied):
+                await EditorialService(auth).publish(actor.principal, article.id, 3)
     async with auth_db.service() as auth:
         service = EditorialService(auth)
-        article = await service.publish(reporting_actors.admin.principal, article.id, 3)
-        with pytest.raises(PermissionDenied):
-            await service.withdraw(
-                reporting_actors.editor.principal,
-                article.id,
-                PublicationAction(expected_version=4, reason="Motif"),
-            )
+        article = await service.publish(reporting_actors.super_admin.principal, article.id, 3)
+        for actor in (reporting_actors.editor, reporting_actors.admin):
+            with pytest.raises(PermissionDenied):
+                await service.withdraw(
+                    actor.principal,
+                    article.id,
+                    PublicationAction(expected_version=4, reason="Motif"),
+                )
 
 
 async def test_corrections_require_resubmission_and_keep_rejection_reason(
@@ -200,7 +273,7 @@ async def test_corrections_require_resubmission_and_keep_rejection_reason(
         events = await service.events(actors.admin.principal, article.id, 20, 0)
         assert events[-1].details["reason"] == "Verifier le titre"
         with pytest.raises(EditorialError):
-            await service.publish(actors.admin.principal, article.id, 3)
+            await service.publish(actors.super_admin.principal, article.id, 3)
         article = await service.update_translation(
             actors.editor.principal,
             article.id,
@@ -272,12 +345,15 @@ async def test_historical_contributor_cannot_review_even_with_admin_role(
         )
     )
     assert details is not None and details["super_admin_override"] is True
-    assert await auth_db.connection.scalar(
-        select(PublicationRevision.id).where(
-            PublicationRevision.publication_id == article.id,
-            PublicationRevision.version == reviewed.version,
+    assert (
+        await auth_db.connection.scalar(
+            select(PublicationRevision.id).where(
+                PublicationRevision.publication_id == article.id,
+                PublicationRevision.version == reviewed.version,
+            )
         )
-    ) is not None
+        is not None
+    )
 
 
 async def test_submitter_cannot_approve_another_authors_article(
@@ -340,7 +416,7 @@ async def test_reopen_keeps_last_release_until_new_approval_and_publish(
             "fr",
             TranslationUpdate(
                 expected_version=5,
-                slug="nouveau",
+                slug="acces-eau",
                 title="Nouveau",
                 excerpt="Resume",
                 body="Contenu corrige",
@@ -359,13 +435,13 @@ async def test_reopen_keeps_last_release_until_new_approval_and_publish(
             article.id,
             PublicationReview(expected_version=7, decision="approve"),
         )
-        article = await service.publish(actors.admin.principal, article.id, 8)
+        article = await service.publish(actors.super_admin.principal, article.id, 8)
         assert article.published_version == 8
     async with auth_db.factory() as session:
         public = PublicPublicationService(session)
-        assert (await public.get("fr", "nouveau")).body == "Contenu corrige"
+        assert (await public.get("fr", "acces-eau")).body == "Contenu corrige"
         with pytest.raises(EditorialNotFound):
-            await public.get("fr", "acces-eau")
+            await public.get("fr", "nouveau")
 
 
 async def test_withdraw_hides_release_and_reopen_requires_new_approval(
@@ -376,7 +452,7 @@ async def test_withdraw_hides_release_and_reopen_requires_new_approval(
     async with auth_db.service() as auth:
         service = EditorialService(auth)
         article = await service.withdraw(
-            actors.admin.principal,
+            actors.super_admin.principal,
             article.id,
             PublicationAction(expected_version=4, reason="Information a verifier"),
         )
@@ -393,7 +469,7 @@ async def test_withdraw_hides_release_and_reopen_requires_new_approval(
             PublicationAction(expected_version=5, reason="Nouvelle verification"),
         )
         with pytest.raises(EditorialError):
-            await service.publish(actors.admin.principal, article.id, 6)
+            await service.publish(actors.super_admin.principal, article.id, 6)
     async with auth_db.factory() as session:
         public = PublicPublicationService(session)
         assert await public.list_publications("fr", 20, 0) == []
@@ -409,7 +485,7 @@ async def test_workflow_rejects_stale_versions_and_double_decisions(
     async with auth_db.service() as auth:
         service = EditorialService(auth)
         with pytest.raises(EditorialVersionConflict):
-            await service.publish(actors.admin.principal, article.id, 2)
+            await service.publish(actors.super_admin.principal, article.id, 2)
         with pytest.raises(EditorialError):
             await service.submit(actors.editor.principal, article.id, 3)
         with pytest.raises(EditorialError):
@@ -418,15 +494,15 @@ async def test_workflow_rejects_stale_versions_and_double_decisions(
                 article.id,
                 PublicationReview(expected_version=3, decision="approve"),
             )
-        article = await service.publish(actors.admin.principal, article.id, 3)
+        article = await service.publish(actors.super_admin.principal, article.id, 3)
         with pytest.raises(EditorialVersionConflict):
             await service.withdraw(
-                actors.admin.principal,
+                actors.super_admin.principal,
                 article.id,
                 PublicationAction(expected_version=3, reason="Motif"),
             )
         with pytest.raises(EditorialError):
-            await service.publish(actors.admin.principal, article.id, 4)
+            await service.publish(actors.super_admin.principal, article.id, 4)
 
 
 @pytest.mark.parametrize("failure", ["session", "account", "role"])
@@ -492,10 +568,10 @@ async def test_release_changes_roll_back_with_history_failure(
         monkeypatch.setattr(service, "_record", fail)
         with pytest.raises(RuntimeError, match="history failure"):
             if operation == "publish":
-                await service.publish(actors.admin.principal, article.id, 3)
+                await service.publish(actors.super_admin.principal, article.id, 3)
             else:
                 await service.withdraw(
-                    actors.admin.principal,
+                    actors.super_admin.principal,
                     article.id,
                     PublicationAction(expected_version=4, reason="Motif"),
                 )
@@ -506,7 +582,7 @@ async def test_release_changes_roll_back_with_history_failure(
         assert len(rows) == (0 if operation == "publish" else 1)
 
 
-async def test_live_slug_collision_rolls_back_publication(
+async def test_published_slug_stays_reserved_during_correction(
     auth_db: AuthDatabase, reporting_actors: ReportingActors
 ) -> None:
     actors = reporting_actors
@@ -518,20 +594,8 @@ async def test_live_slug_collision_rolls_back_publication(
             first.id,
             PublicationAction(expected_version=4, reason="Changer le slug"),
         )
-        await service.update_translation(
-            actors.editor.principal,
-            first.id,
-            "fr",
-            TranslationUpdate(
-                expected_version=5, slug="nouveau", title="Titre", excerpt="Resume", body="Corrige"
-            ),
-        )
-    second = await approved(auth_db, actors)
-    async with auth_db.service() as auth:
-        service = EditorialService(auth)
-        with pytest.raises(EditorialSlugConflict):
-            await service.publish(actors.admin.principal, second.id, 3)
-        assert (await service.get(actors.admin.principal, second.id)).status == "approved"
+    with pytest.raises(EditorialSlugConflict):
+        await publication(auth_db, actors)
     async with auth_db.factory() as session:
         assert (await PublicPublicationService(session).get("fr", "acces-eau")).id == first.id
 

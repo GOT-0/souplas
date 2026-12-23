@@ -1,7 +1,7 @@
 from sqlalchemy import Index
 
 from souplas.models.advertising import Advertisement, AdvertisementEvent
-from souplas.models.analytics import AnalyticsDailyCount, AnalyticsReceipt
+from souplas.models.analytics import AnalyticsCoverage, AnalyticsDailyCount, AnalyticsReceipt
 from souplas.models.auth import (
     AuthActionToken,
     AuthEvent,
@@ -18,14 +18,18 @@ from souplas.models.community import (
     PublicationLike,
     ReportEvent,
 )
+from souplas.models.contact import ContactEvent, ContactMessage
 from souplas.models.editorial import (
     Country,
     HaitiDepartment,
+    HomepageSelection,
+    HomepageSelectionEvent,
     LiveTranslation,
     Publication,
     PublicationEvent,
     PublicationRevision,
     PublicationTranslation,
+    TranslationWorkflow,
 )
 from souplas.models.identity import Permission, Role, RolePermission, User, UserProfile, UserRole
 from souplas.models.media import LiveMedia, MediaAsset, MediaEvent, PublicationMedia
@@ -48,10 +52,13 @@ from souplas.models.reporting import (
 )
 
 __all__ = [
+    "ContactMessage",
+    "ContactEvent",
     "Advertisement",
     "AdvertisementEvent",
     "AnalyticsDailyCount",
     "AnalyticsReceipt",
+    "AnalyticsCoverage",
     "NewsletterArticle",
     "NewsletterCampaign",
     "NewsletterCampaignEvent",
@@ -77,6 +84,8 @@ __all__ = [
     "AuthThrottle",
     "MFARecoveryCode",
     "LiveTranslation",
+    "HomepageSelection",
+    "HomepageSelectionEvent",
     "HaitiDepartment",
     "Permission",
     "Proposal",
@@ -84,6 +93,7 @@ __all__ = [
     "PublicationEvent",
     "PublicationRevision",
     "PublicationTranslation",
+    "TranslationWorkflow",
     "Report",
     "ReportingAssignment",
     "ReportingEvent",
@@ -99,6 +109,7 @@ __all__ = [
 # Global audit browsing uses a time index on each historical source.
 
 for _event in (
+    ContactEvent,
     AuthEvent,
     ReportingEvent,
     PublicationEvent,

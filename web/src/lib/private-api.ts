@@ -1,3 +1,4 @@
+import type { RichDocument, EditorialMedia } from './rich-text'
 import 'server-only'
 
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
@@ -11,10 +12,18 @@ export type Me = { id: string; email: string; display_name: string; status: stri
 export type Proposal = { id: string; author_id: string; title: string; summary: string; location: string | null; status: string; version: number }
 export type Report = { id: string; proposal_id: string; created_by: string; title: string; body?: string; language: string; status: string; version: number; sources?: { label: string; url: string | null; notes: string | null }[] }
 export type ReportingEvent = { id: string; actor_id: string; action: string; details: Record<string, unknown>; occurred_at: string }
-export type Translation = { language: string; slug: string; title: string; excerpt: string; body: string }
-export type Publication = { id: string; title: string; source_report_id: string; created_by: string; submitted_by: string | null; status: string; version: number; published_version?: number | null; languages: string[]; geographic_scope?: string | null; category?: string | null; topics?: string[]; country_code?: string | null; department_code?: string | null; locality?: string | null; legacy_category?: string | null; geography_needs_review?: boolean; translations?: Translation[]; media?: { media_id: string; language: string; alt_text: string; caption?: string | null; position?: number; is_cover: boolean }[] }
+export type Translation = { body_document?: RichDocument | null; public_references?: string; references_document?: RichDocument | null; language: string; slug: string; title: string; excerpt: string; body: string }
+export type TranslationWorkflow = { language: string; status: string; assigned_to: string | null; source_version: number | null; instructions: string | null; due_at: string | null; submitted_by: string | null; approved_by: string | null; approved_version: number | null; published_version: number | null; first_published_at: string | null; published_at: string | null }
+export type AssignedTranslation = { publication_id: string; version: number; translation: Translation; reference: Translation; workflow: TranslationWorkflow; media?: EditorialMedia[]; reference_media?: EditorialMedia[] }
+export type EditorialNotification = { publication_id: string; version: number; action: string; language: string | null; occurred_at: string; reason: string | null }
+export type Publication = { signature?: string | null; first_published_at?: string | null; editor_display_name?: string | null; reporter_display_name?: string | null; id: string; title: string; original_language: string; source_report_id: string | null; source_report_version: number | null; created_by: string; submitted_by: string | null; status: string; version: number; published_version?: number | null; languages: string[]; geographic_scope?: string | null; category?: string | null; topics?: string[]; country_code?: string | null; department_code?: string | null; locality?: string | null; legacy_category?: string | null; geography_needs_review?: boolean; translations?: Translation[]; translation_workflows?: TranslationWorkflow[]; media?: { media_id: string; language: string; alt_text: string; caption?: string | null; position?: number; is_cover: boolean }[] }
 export type PublicationRevision = { version: number; actor_id: string; created_at: string; snapshot: Publication }
 export type PublicationEvent = { version: number; actor_id: string; action: string; details: Record<string, unknown>; occurred_at: string }
+export type WithdrawalRequest = {
+  id: string; publication_id: string; publication_title: string; public_version: number
+  status: 'pending' | 'accepted' | 'refused'; reason: string; requested_at: string
+  decided_at: string | null; decision_reason: string | null; decision_public_version: number | null
+}
 export type Media = { id: string; title: string; credit: string; license: string; status: string }
 export type UserRecord = { id: string; email: string; display_name: string; status: string; email_verified: boolean; admin_approved: boolean; roles: string[] }
 export type CommentRecord = { id: string; publication_id: string; author_display_name: string; body: string; language: string; status: string; version: number }
@@ -25,6 +34,11 @@ export type NewsletterEvent = { version: number; action: string; details: Record
 export type Advertisement = { id: string; created_by: string; advertiser_name: string; headline: string; description: string; destination_url: string; language: 'fr' | 'ht' | 'en'; placement: 'homepage' | 'article' | 'sidebar'; priority: number; media_id: string | null; alt_text: string | null; starts_at: string; ends_at: string; status: 'draft' | 'active' | 'paused' | 'archived'; version: number; activated_by: string | null; activated_at: string | null; created_at: string; updated_at: string }
 export type AdvertisementEvent = { id: string; actor_id: string; version: number; action: string; details: { reason?: string | null; snapshot?: Record<string, unknown> }; occurred_at: string }
 export type ArticleStatistic = { day: string; publication_id: string; language: string; source_version: number; views: number }
+export type AudienceCount = { name: string; views: number }
+export type AudienceDay = { day: string; views: number }
+export type SiteAudience = { start: string; end: string; page_measurement_started: string; page_coverage_complete: boolean; total_views: number; article_views: number; other_page_views: number; previous_total_views: number | null; daily: AudienceDay[]; by_language: AudienceCount[]; by_page_type: AudienceCount[]; top_articles: { publication_id: string; title: string; views: number }[] }
+export type ArticleAudience = { publication_id: string; title: string; start: string; end: string; total_views: number; daily: AudienceDay[]; by_language: AudienceCount[]; by_version: AudienceCount[]; active_likes: number; public_comments: number }
+export type AudienceArticleOption = { publication_id: string; title: string }
 export type AdvertisementStatistic = { day: string; advertisement_id: string; language: string; source_version: number; impressions: number; clicks: number }
 export type Overview = { users: Record<string, number>; reports: Record<string, number>; publications: Record<string, number>; live_languages: Record<string, number>; comments: Record<string, number>; community_reports: Record<string, number>; subscribers: Record<string, number>; newsletter_deliveries: Record<string, number>; advertisements: Record<string, number> }
 export type AuditRecord = { event_id: string; domain: string; entity_type: string; entity_id: string | null; actor_id: string | null; action: string; version: number | null; occurred_at: string }
@@ -34,7 +48,7 @@ const cookieName = 'souplas_session'
 const guestCookieName = 'souplas_guest'
 
 export class ApiError extends Error {
-  constructor(public status: number, public detail?: string) { super(`API ${status}`) }
+  constructor(public status: number, public detail?: string, public fields?: string[]) { super(`API ${status}`) }
 }
 
 function key(): Buffer {
@@ -113,7 +127,12 @@ export async function api<T>(path: string, init: RequestInit = {}, accessToken?:
   const response = await fetch(`${apiOrigin}/api/v1${path}`, { ...init, headers: requestHeaders, cache: 'no-store' })
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { detail?: unknown } | null
-    throw new ApiError(response.status, typeof payload?.detail === 'string' ? payload.detail : undefined)
+    const fields = Array.isArray(payload?.detail) ? payload.detail.flatMap(issue => {
+      if (!issue || typeof issue !== 'object' || !('loc' in issue) || !Array.isArray(issue.loc)) return []
+      const field = issue.loc.findLast((part: unknown) => typeof part === 'string' && part !== 'body')
+      return typeof field === 'string' ? [field] : []
+    }) : undefined
+    throw new ApiError(response.status, typeof payload?.detail === 'string' ? payload.detail : undefined, fields)
   }
   return response.status === 204 ? undefined as T : await response.json() as T
 }

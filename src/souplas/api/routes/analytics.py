@@ -10,14 +10,18 @@ from souplas.api.routes.editorial import Limit, Offset
 from souplas.schemas.analytics import (
     AdvertisementReceiptInput,
     AdvertisementStatistics,
+    ArticleAudience,
+    ArticleOption,
     ArticleReceiptInput,
     ArticleStatistics,
     AuditDomain,
     AuditResponse,
     OverviewResponse,
+    PageReceiptInput,
     ReceiptResponse,
     RecordEventInput,
     RecordEventResponse,
+    SiteAudience,
 )
 from souplas.schemas.community import Language
 
@@ -47,6 +51,15 @@ async def article_receipt(
     return await service.receipt(identifier, body.language)
 
 
+@router.post("/pages/receipt", response_model=ReceiptResponse, status_code=201)
+async def page_receipt(
+    body: PageReceiptInput,
+    service: AnalyticsDomain,
+    _: Annotated[None, Depends(receipt_limit)],
+) -> ReceiptResponse:
+    return await service.page_receipt(body)
+
+
 @router.post(
     "/advertisements/{identifier}/receipt", response_model=ReceiptResponse, status_code=201
 )
@@ -69,6 +82,38 @@ async def record(
 @router.get("/overview", response_model=OverviewResponse)
 async def overview(service: AnalyticsDomain, principal: CurrentPrincipal) -> OverviewResponse:
     return await service.overview(principal)
+
+
+@router.get("/audience/site", response_model=SiteAudience)
+async def site_audience(
+    service: AnalyticsDomain,
+    principal: CurrentPrincipal,
+    start: date | None = None,
+    end: date | None = None,
+    language: Language | None = None,
+) -> SiteAudience:
+    return await service.site_audience(principal, start, end, language)
+
+
+@router.get("/audience/search", response_model=list[ArticleOption])
+async def search_audience_articles(
+    service: AnalyticsDomain,
+    principal: CurrentPrincipal,
+    q: str = "",
+) -> list[ArticleOption]:
+    return await service.search_articles(principal, q[:100])
+
+
+@router.get("/audience/publications/{identifier}", response_model=ArticleAudience)
+async def article_audience(
+    identifier: uuid.UUID,
+    service: AnalyticsDomain,
+    principal: CurrentPrincipal,
+    start: date | None = None,
+    end: date | None = None,
+    language: Language | None = None,
+) -> ArticleAudience:
+    return await service.article_audience(principal, identifier, start, end, language)
 
 
 @router.get("/publications", response_model=list[ArticleStatistics])

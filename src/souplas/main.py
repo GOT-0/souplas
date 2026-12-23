@@ -53,6 +53,7 @@ def create_app() -> FastAPI:
                 f"{settings.api_v1_prefix}/publications",
                 f"{settings.api_v1_prefix}/media",
                 f"{settings.api_v1_prefix}/community",
+                f"{settings.api_v1_prefix}/contact",
                 f"{settings.api_v1_prefix}/newsletter",
                 f"{settings.api_v1_prefix}/advertising",
                 f"{settings.api_v1_prefix}/analytics",
